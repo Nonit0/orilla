@@ -27,6 +27,13 @@ final class Pintor {
         int colorReloj;
     }
 
+    private static final ThreadLocal<Paint> PINCEL = new ThreadLocal<Paint>() {
+        @Override protected Paint initialValue() { return new Paint(); }
+    };
+    private static final ThreadLocal<Paint> SIN_FILTRO = new ThreadLocal<Paint>() {
+        @Override protected Paint initialValue() { Paint p = new Paint(); p.setFilterBitmap(false); return p; }
+    };
+
     static Hoja pinta(Context c, Tiempo.Foto f, int anchoPx, int altoPx, int fotogramas, boolean corriendo) {
         anchoPx = Math.max(200, anchoPx); altoPx = Math.max(120, altoPx);
         // Tope de memoria que Android deja a un widget: con esto los 4 fotogramas caben de sobra
@@ -39,22 +46,25 @@ final class Pintor {
         int W = esc.w * s, H = esc.h * s;
         boolean redondear = Build.VERSION.SDK_INT < 31;
         Bitmap[] r = new Bitmap[fotogramas];
-        int[] fila = new int[W * s];
-        for (int n = 0; n < fotogramas; n++) {
-            int[] px = esc.pinta(n);
-            Bitmap b = Bitmap.createBitmap(W, H, redondear ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565);
-            for (int y = 0; y < esc.h; y++) {
-                for (int x = 0; x < W; x++) fila[x] = px[y * esc.w + x / s];
-                for (int j = 1; j < s; j++) System.arraycopy(fila, 0, fila, j * W, W);
-                b.setPixels(fila, 0, W, 0, y * s, W, s);
+        android.graphics.Rect dst = new android.graphics.Rect(0, 0, W, H);
+        Paint sf = SIN_FILTRO.get();
+        Bitmap pequeno = Bitmap.createBitmap(esc.w, esc.h, Bitmap.Config.ARGB_8888);
+        try {
+            for (int n = 0; n < fotogramas; n++) {
+                int[] px = esc.pinta(n);
+                pequeno.setPixels(px, 0, esc.w, 0, 0, esc.w, esc.h);
+                Bitmap b = Bitmap.createBitmap(W, H, redondear ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565);
+                Canvas cv = new Canvas(b);
+                cv.drawBitmap(pequeno, null, dst, sf);
+                textos(c, cv, esc, f, s, H);
+                int tono = f.estado.paisaje == Paraje.CIUDAD && !esc.noche ? 0 : 4;     // sobre la acera clara, en oscuro
+                if (esc.conBarras && f.estado.temps != null)
+                    pega(cv, corriendo ? Dibujo.pausa(tono) : Dibujo.play(tono), esc.pal, esc.w - esc.margen - 7, esc.suelo - 8, s);
+                if (redondear) recorta(cv, W, H, 24 * dp);
+                r[n] = b;
             }
-            Canvas cv = new Canvas(b);
-            textos(c, cv, esc, f, s, H);
-            int tono = f.estado.paisaje == Paraje.CIUDAD && !esc.noche ? 0 : 4;     // sobre la acera clara, en oscuro
-            if (esc.conBarras && f.estado.temps != null)
-                pega(cv, corriendo ? Dibujo.pausa(tono) : Dibujo.play(tono), esc.pal, esc.w - esc.margen - 7, esc.suelo - 8, s);
-            if (redondear) recorta(cv, W, H, 24 * c.getResources().getDisplayMetrics().density);
-            r[n] = b;
+        } finally {
+            pequeno.recycle();
         }
         Hoja h = new Hoja();
         h.fotos = r; h.conBarras = esc.conBarras; h.zonaBarras = 47f / esc.h;
@@ -68,7 +78,7 @@ final class Pintor {
     private static final int LETRA_RELOJ = 20;
 
     static void pega(Canvas cv, Cuadro q, int[] pal, int x, int y, int s) {
-        Paint p = new Paint();
+        Paint p = PINCEL.get();
         for (int j = 0; j < q.h; j++) for (int i = 0; i < q.w; i++) {
             int v = q.t[j * q.w + i], n = 1;
             if (v < 0) continue;

@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
 
 /** El lago a toda pantalla. Las barras recorren el día; deslizar el paisaje pasa a la pantalla de al lado, que ya viene pintada. */
 final class Paisaje extends View {
-    interface Oyente { void elige(int minuto); void otro(int paso); void agrega(); }
+    interface Oyente { void elige(int minuto); void otro(int paso); void agrega(); void reintenta(); }
     /** En vez de un sitio, la pantalla para añadirlo. */
     static final int MAS = -1;
     private static final class Hoja { Escena esc; Tiempo.Foto foto; Bitmap foto0; }
@@ -47,7 +47,7 @@ final class Paisaje extends View {
         @Override public void run() {
             // Con gente, coches o animales se repinta más a menudo; el resto sigue a su ritmo
             int va = (int) (android.os.SystemClock.uptimeMillis() / 420);
-            boolean mueve = esc != null && !Paraje.vivos(esc, 0).isEmpty();
+            boolean mueve = esc != null && !esc.e.esqueleto && Paraje.tieneVivos(esc.e.paisaje);
             if (mueve || va != paso) { paso = va; invalidate(); }
             postDelayed(this, mueve ? 90 : 420);
         }
@@ -104,7 +104,18 @@ final class Paisaje extends View {
             oyente.otro(paso);
         });
     }
-    void cierra() { taller.shutdownNow(); }
+    void cierra() {
+        removeCallbacks(late);
+        if (viaje != null) { viaje.cancel(); viaje = null; }
+        if (ritmo != null) { ritmo.recycle(); ritmo = null; }
+        taller.shutdownNow();
+    }
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(late);
+        if (viaje != null) { viaje.cancel(); viaje = null; }
+        if (ritmo != null) { ritmo.recycle(); ritmo = null; }
+        super.onDetachedFromWindow();
+    }
     void pon(Tiempo.Foto f, int techoPx) {
         foto = f; techo = (techoPx + Pixel.s - 1) / Pixel.s;
         setContentDescription((f.estado.hayDatos ? f.reloj + ", " + f.estado.grados + Idioma.t(" grados, ", " degrees, ") : "") + f.texto);
@@ -179,13 +190,21 @@ final class Paisaje extends View {
                 else if (arrastra) { corre = Math.max(-getWidth(), Math.min(getWidth(), dx)); invalidate(); }
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                if (ritmo != null) { ritmo.recycle(); ritmo = null; }
                 if (corre != 0) suelta(0, 0);
                 return true;
             case MotionEvent.ACTION_UP:
-                if (arrastra && !enBarras) { mide(e); ritmo.computeCurrentVelocity(1000); suelta(corre, ritmo.getXVelocity()); }
-                else if (corre != 0) suelta(0, 0);
-                else if (!arrastra && enBarras) { oyente.elige(minutoEn(e.getX()) / 60 * 60); performClick(); }
-                else if (!arrastra && foto.estado.esqueleto) performClick();
+                if (arrastra && !enBarras) {
+                    mide(e);
+                    float vx = 0;
+                    if (ritmo != null) { ritmo.computeCurrentVelocity(1000); vx = ritmo.getXVelocity(); ritmo.recycle(); ritmo = null; }
+                    suelta(corre, vx);
+                } else {
+                    if (ritmo != null) { ritmo.recycle(); ritmo = null; }
+                    if (corre != 0) suelta(0, 0);
+                    else if (!arrastra && enBarras) { oyente.elige(minutoEn(e.getX()) / 60 * 60); performClick(); }
+                    else if (!arrastra && (foto.estado.esqueleto || !foto.estado.hayDatos)) performClick();
+                }
                 return true;
             default: return true;
         }
@@ -200,6 +219,7 @@ final class Paisaje extends View {
     }
     @Override public boolean performClick() {
         if (foto != null && foto.estado.esqueleto) oyente.agrega();
+        else if (foto != null && !foto.estado.hayDatos) oyente.reintenta();
         return super.performClick();
     }
 
