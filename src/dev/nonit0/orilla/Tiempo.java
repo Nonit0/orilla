@@ -18,7 +18,10 @@ import org.json.JSONObject;
 final class Tiempo {
     static final long MINUTO = 60_000L, HORA = 60 * MINUTO;
     /** Sube cuando la descarga trae campos nuevos, para no usar datos viejos incompletos. */
-    static final int ESQUEMA = 2;
+    static final int ESQUEMA = 3;
+    private static final int MAX_BYTES = 2 << 20; // 2 MB límite anti-OOM
+    private static final int MAX_SALTOS = 5;
+    private static final String USER_AGENT = "Orilla/1.8";
 
     static boolean caducado(Context c, int s, long caduca) {
         long edad = System.currentTimeMillis() - prefs(c, s).getLong("bajado", 0);
@@ -29,10 +32,13 @@ final class Tiempo {
     static String lugar(Context c, int s) { return prefs(c, s).getString("lugar", "Madrid"); }
 
     static void guardaLugar(Context c, int s, String nombre, double lat, double lon) {
-        prefs(c, s).edit().putString("lugar", nombre)
+        String limpio = nombre == null ? "" : nombre.replaceAll("[\\p{Cntrl}]", " ").trim();
+        if (limpio.length() > 40) limpio = limpio.substring(0, 40).trim();
+        if (limpio.isEmpty()) limpio = "Madrid";
+        prefs(c, s).edit().putString("lugar", limpio)
             .putString("lat", dosCifras(lat))
             .putString("lon", dosCifras(lon))
-            .remove("datos").remove("aire").remove("bajado").remove("elegida").commit();
+            .remove("datos").remove("aire").remove("bajado").remove("elegida").remove("elegidaEn").remove("fallo").commit();
     }
 
     private static String dosCifras(double g) { return String.format(Locale.ROOT, "%.2f", g); }
@@ -42,17 +48,36 @@ final class Tiempo {
     }
 
     static String baja(String url) throws IOException {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setConnectTimeout(4000); h.setReadTimeout(4000);
-        try {
-            if (h.getResponseCode() != 200) throw new IOException("http " + h.getResponseCode());
-            try (InputStream in = h.getInputStream()) {
-                ByteArrayOutputStream o = new ByteArrayOutputStream();
-                byte[] b = new byte[8192];
-                for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
-                return o.toString("UTF-8");
-            }
-        } finally { h.disconnect(); }
+        URL actual = new URL(url);
+        for (int salto = 0; salto <= MAX_SALTOS; salto++) {
+            if (!"https".equalsIgnoreCase(actual.getProtocol())) throw new IOException("solo https");
+            HttpURLConnection h = (HttpURLConnection) actual.openConnection();
+            h.setInstanceFollowRedirects(false);
+            h.setRequestProperty("User-Agent", USER_AGENT);
+            h.setConnectTimeout(5000); h.setReadTimeout(6000);
+            try {
+                int code = h.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = h.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) throw new IOException("redireccion vacia");
+                    actual = new URL(actual, loc);
+                    continue;
+                }
+                if (code != 200) throw new IOException("http " + code);
+                try (InputStream in = h.getInputStream()) {
+                    ByteArrayOutputStream o = new ByteArrayOutputStream();
+                    byte[] b = new byte[8192];
+                    int total = 0;
+                    for (int n; (n = in.read(b)) > 0; ) {
+                        total += n;
+                        if (total > MAX_BYTES) throw new IOException("respuesta demasiado grande");
+                        o.write(b, 0, n);
+                    }
+                    return o.toString("UTF-8");
+                }
+            } finally { h.disconnect(); }
+        }
+        throw new IOException("demasiadas redirecciones");
     }
 
     /** Baja la previsión y la guarda. Devuelve false si no se ha podido. */
@@ -61,9 +86,9 @@ final class Tiempo {
         String lat = p.getString("lat", "40.42"), lon = p.getString("lon", "-3.70"), donde = "latitude=" + lat + "&longitude=" + lon;
         try {
             String t = baja("https://api.open-meteo.com/v1/forecast?" + donde
-                + "&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,"
-                + "dew_point_2m,precipitation_probability,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,uv_index"
-                + "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"
+                + "&current=temperature_2m,weather_code,wind_speed_10m,cloud_cover&hourly=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,"
+                + "dew_point_2m,precipitation_probability,precipitation,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,uv_index"
+                + "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,uv_index_max"
                 + "&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=8");
             new JSONObject(t).getJSONObject("hourly").getJSONArray("temperature_2m").getDouble(0);
             String aire = null;
@@ -209,23 +234,26 @@ final class Tiempo {
         }
         e.hora = h;
         e.ahora = hoy ? o.hora(ahora) : -1;
-        f.reloj = String.format(Locale.ROOT, "%d:%02d", h, presente ? 0 : minuto % 60);
+        f.reloj = reloj(h, presente ? 0 : minuto % 60, c);
         long momento = presente ? ahora : o.momento(dia, minuto);
         int codigo = (int) o.v("weather_code", i);
         double grados = o.v("temperature_2m", i), sig = o.v("temperature_2m", i + 1);
+        double viento = o.v("wind_speed_10m", i);
         if (!Double.isNaN(sig)) grados += (sig - grados) * (minuto % 60) / 60.0;
         if (presente && o.ya != null && Math.abs(ahora - o.ya.optLong("time") * 1000) < HORA) {
             grados = o.ya.optDouble("temperature_2m", grados); codigo = o.ya.optInt("weather_code", codigo);
+            viento = o.ya.optDouble("wind_speed_10m", viento);
         }
-        e.grados = (int) Math.round(grados);
+        e.grados = (int) Math.round(Opciones.temp(c, grados));
+        e.viento = Double.isNaN(viento) ? 0f : (float) viento;
         e.cielo = Escena.cieloDe(codigo);
         e.fase = Astro.fase(momento);
         long s = o.sale(dia), q = o.pone(dia);
         momentoDelDia(e, momento, s, q, dia > 0 ? o.pone(dia - 1) : q - 24 * HORA, dia + 1 < o.cuantos() ? o.sale(dia + 1) : s + 24 * HORA);
         f.texto = nombre(codigo, e.momento == Escena.NOCHE);
         if (e.cielo < Escena.CUBIERTO) {
-            if (e.momento == Escena.ALBA) f.texto = Idioma.t("Amanece ", "Sunrise ") + reloj(s, o.zona);
-            if (e.momento == Escena.OCASO) f.texto = Idioma.t("Puesta ", "Sunset ") + reloj(q, o.zona);
+            if (e.momento == Escena.ALBA) f.texto = Idioma.t("Amanece ", "Sunrise ") + reloj(s, o.zona, c);
+            if (e.momento == Escena.OCASO) f.texto = Idioma.t("Puesta ", "Sunset ") + reloj(q, o.zona, c);
         }
         if (!hoy) { String d = fecha(momento, o.zona, true); f.texto = d.substring(0, 1).toUpperCase(Locale.ROOT) + d.substring(1) + ". " + f.texto; }
         if (ahora - o.bajado > 3 * HORA) {
@@ -254,6 +282,21 @@ final class Tiempo {
         Calendar c = Calendar.getInstance(z);
         c.setTimeInMillis(ms);
         return String.format(Locale.ROOT, "%d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
+    }
+    static String reloj(long ms, TimeZone z, Context ctx) {
+        Calendar c = Calendar.getInstance(z);
+        c.setTimeInMillis(ms);
+        return reloj(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), ctx);
+    }
+    static String reloj(int h, int m, Context ctx) {
+        if (Opciones.es24h(ctx)) return String.format(Locale.ROOT, "%d:%02d", h, m);
+        int h12 = h % 12; if (h12 == 0) h12 = 12;
+        return String.format(Locale.ROOT, "%d:%02d %s", h12, m, h < 12 ? "AM" : "PM");
+    }
+    static String horaCorta(int h, Context ctx) {
+        if (Opciones.es24h(ctx)) return h + ":00";
+        int h12 = h % 12; if (h12 == 0) h12 = 12;
+        return h12 + (h < 12 ? "a" : "p");
     }
 
     /** «jueves 24» o «jue 24». */

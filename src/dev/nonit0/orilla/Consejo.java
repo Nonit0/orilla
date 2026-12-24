@@ -1,12 +1,14 @@
 package dev.nonit0.orilla;
 
-/** Lo que dice el gato: qué ponerse a esa hora y cuál es el mejor rato del día para salir. */
+import android.content.Context;
+
+/** Lo que dice el gato: qué ponerse a esa hora, cuál es el mejor rato para salir y avisos próximos. */
 final class Consejo {
     int cosa = Dibujo.NADA;
     boolean duerme;
     String titulo = "", detalle = "";
 
-    static Consejo para(Tiempo.Datos o, int dia, int h, boolean noche, long ahora) {
+    static Consejo para(Context ctx, Tiempo.Datos o, int dia, int h, boolean noche, long ahora) {
         Consejo c = new Consejo();
         int i = o.pos(dia, h), cielo = Escena.cieloDe((int) o.v("weather_code", i));
         double siente = o.v("apparent_temperature", i), llueve = o.v("precipitation_probability", i),
@@ -24,12 +26,43 @@ final class Consejo {
         else { c.titulo = Idioma.t("Agua y sombra", "Water and shade"); if (!noche) c.cosa = Dibujo.GAFAS; }
         if (uv >= 6 && c.cosa != Dibujo.PARAGUAS) { c.titulo += Idioma.t(", y crema solar", ", and sunscreen"); c.cosa = Dibujo.GAFAS; }
         c.duerme = noche && (h < 7 || h >= 23);
-        c.detalle = Idioma.t("Sensación de ", "Feels like ") + Math.round(siente) + "°. " + salir(o, dia, ahora);
+        c.detalle = Idioma.t("Sensación de ", "Feels like ") + Opciones.grados(ctx, siente) + ". " + salir(ctx, o, dia, ahora);
         return c;
     }
 
+    /** Aviso corto si viene lluvia, nieve, tormenta, viento fuerte o mal aire en las próximas 12 h. */
+    static String aviso(Context ctx, Tiempo.Datos o, int dia, int h, long ahora) {
+        if (o == null || dia != o.dia(ahora)) return "";
+        int hActual = o.hora(ahora);
+        for (int paso = 1; paso <= 12; paso++) {
+            int k = hActual + paso, d = dia;
+            if (k >= 24) { k -= 24; d = dia + 1; }
+            if (!o.vale(d)) break;
+            int idx = o.pos(d, k), cod = (int) o.v("weather_code", idx), cielo = Escena.cieloDe(cod);
+            double prob = o.v("precipitation_probability", idx), mm = o.v("precipitation", idx), racha = o.v("wind_gusts_10m", idx);
+            String hora = Tiempo.horaCorta(k, ctx);
+            if (cielo == Escena.TORMENTA)
+                return Idioma.t("Aviso: tormenta prevista hacia las ", "Alert: storm expected around ") + hora + ".";
+            if (cielo == Escena.NIEVE)
+                return Idioma.t("Aviso: nieve prevista hacia las ", "Alert: snow expected around ") + hora + ".";
+            if ((cielo == Escena.LLUVIA || prob >= 60 || (!Double.isNaN(mm) && mm >= 0.5)) && Escena.cieloDe((int) o.v("weather_code", o.pos(dia, hActual))) < Escena.LLUVIA) {
+                String cant = !Double.isNaN(mm) && mm >= 0.1 ? " (" + Opciones.textoLluvia(ctx, mm) + ")" : "";
+                return Idioma.t("Próxima lluvia hacia las ", "Rain expected around ") + hora + cant + ".";
+            }
+            if (!Double.isNaN(racha) && racha >= 60 && o.v("wind_gusts_10m", o.pos(dia, hActual)) < 50)
+                return Idioma.t("Rachas fuertes (", "Strong gusts (") + Opciones.textoViento(ctx, racha) + Idioma.t(") hacia las ", ") around ") + hora + ".";
+        }
+        double aqi = o.aire("european_aqi", ahora);
+        if (!Double.isNaN(aqi) && aqi > 60)
+            return Idioma.t("Aviso: calidad del aire mala en este momento.", "Alert: poor air quality right now.");
+        double uv = o.v("uv_index", o.pos(dia, h));
+        if (!Double.isNaN(uv) && uv >= 8)
+            return Idioma.t("UV muy alto a esta hora. Busca sombra y protección.", "Very high UV at this hour. Seek shade and protection.");
+        return "";
+    }
+
     /** Las tres horas seguidas de luz con mejor temperatura, menos lluvia y menos viento. */
-    private static String salir(Tiempo.Datos o, int dia, long ahora) {
+    private static String salir(Context ctx, Tiempo.Datos o, int dia, long ahora) {
         int hoy = o.dia(ahora);
         if (dia < hoy) return "";
         int desde = o.hora(o.sale(dia)) + 1, hasta = o.hora(o.pone(dia) + 30 * Tiempo.MINUTO) - 1, mejor = -1;
@@ -51,7 +84,7 @@ final class Consejo {
             if (n > nota) { nota = n; mejor = h; seco = s; }
         }
         if (mejor < 0) return dia == hoy ? Idioma.t("Por hoy ya queda poca luz.", "Not much daylight left today.") : "";
-        String rato = Idioma.t("de\u00a0", "from\u00a0") + mejor + Idioma.t(":00 a\u00a0", ":00 to\u00a0") + (mejor + 3) + ":00";
+        String rato = Idioma.t("de\u00a0", "from\u00a0") + Tiempo.horaCorta(mejor, ctx) + Idioma.t(" a\u00a0", " to\u00a0") + Tiempo.horaCorta(mejor + 3, ctx);
         return seco ? Idioma.t("Para salir, mejor ", "Best time to go out: ") + rato + "." : Idioma.t("No se ve un rato seco; lo menos malo, ", "No dry spell in sight; least bad, ") + rato + ".";
     }
 }

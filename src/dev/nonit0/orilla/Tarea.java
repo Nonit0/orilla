@@ -21,14 +21,14 @@ public class Tarea extends JobService {
 
     static void programaVersion(Context c) {
         JobScheduler j = c.getSystemService(JobScheduler.class);
-        if (!Version.quiereSola(c)) { j.cancel(VERSION); return; }
+        if (!Version.quiereSola(c) || !Opciones.buscaVersion(c)) { j.cancel(VERSION); return; }
         if (j.getPendingJob(VERSION) != null) return;
         j.schedule(new JobInfo.Builder(VERSION, new ComponentName(c, Tarea.class))
             .setPeriodic(24 * Tiempo.HORA).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
     }
     /** Devuelve false si hay que volver a intentarlo dentro de un rato. */
     private static boolean version(Context c) {
-        if (!Version.sola(c)) return true;
+        if (!Opciones.buscaVersion(c) || !Version.sola(c)) return true;
         if (!Version.mira(c)) return false;
         String v = Version.nueva(c);
         if (v == null || v.equals(Version.prefs(c).getString("fallida", ""))) return true;

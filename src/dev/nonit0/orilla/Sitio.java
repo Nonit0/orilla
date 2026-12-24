@@ -13,7 +13,16 @@ final class Sitio {
 
     static List<Integer> todos(Context c) {
         List<Integer> r = new ArrayList<>();
-        for (String s : p(c).getString("lista", "0").split(",")) r.add(Integer.parseInt(s));
+        String raw = p(c).getString("lista", "0");
+        if (raw != null && !raw.isEmpty()) {
+            for (String s : raw.split(",")) {
+                try {
+                    int id = Integer.parseInt(s.trim());
+                    if (id >= 0 && !r.contains(id)) r.add(id);
+                } catch (NumberFormatException e) { /* entrada inválida ignorada */ }
+            }
+        }
+        if (r.isEmpty()) r.add(0);
         return r;
     }
     private static void guarda(Context c, List<Integer> l) {
@@ -49,6 +58,19 @@ final class Sitio {
         if (l.size() < 2 || !l.remove((Integer) s)) return;
         guarda(c, l);
         Tiempo.prefs(c, s).edit().clear().commit();
+    }
+    static synchronized void primero(Context c, int s) {
+        List<Integer> l = todos(c);
+        if (!l.remove((Integer) s)) return;
+        l.add(0, s);
+        guarda(c, l);
+    }
+    static synchronized void renombra(Context c, int s, String nombre) {
+        if (!todos(c).contains(s)) return;
+        String limpio = nombre == null ? "" : nombre.replaceAll("[\\p{Cntrl}]", " ").trim();
+        if (limpio.isEmpty()) return;
+        if (limpio.length() > 40) limpio = limpio.substring(0, 40).trim();
+        Tiempo.prefs(c, s).edit().putString("lugar", limpio).commit();
     }
 
     /** Un widget nuevo coge el primer sitio que no tenga ya otro widget. */

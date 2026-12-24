@@ -106,7 +106,7 @@ final class Pintor {
         p.setTextAlign(Paint.Align.CENTER);
         p.setTextSize(9 * s);
         p.setColor(medio);
-        for (int h = 0; h < 24; h += 6) cv.drawText(h + ":00", Math.max(esc.centroBarra(h), esc.margen + 8) * s, H - 5 * s, p);
+        for (int h = 0; h < 24; h += 6) cv.drawText(Tiempo.horaCorta(h, c), Math.max(esc.centroBarra(h), esc.margen + 8) * s, H - 5 * s, p);
         p.setColor(claro);
         p.setTextSize(11 * s);
         float x = Math.max(esc.margen + 8, Math.min(esc.w - esc.margen - 8, esc.centroBarra(f.estado.hora))) * s;

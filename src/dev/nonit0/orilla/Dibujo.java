@@ -225,6 +225,39 @@ public final class Dibujo {
         }
         return c;
     }
+    /** Pluviómetro con gotas que caen cuando hay probabilidad de lluvia. */
+    public static Cuadro pluviometro(double mm, double prob, int n) {
+        Cuadro c = new Cuadro(MW, MH);
+        int x = 6, an = 16;
+        float lleno = (float) Math.max(0, Math.min(1, mm > 0 ? Math.min(1, mm / 10.0) : prob / 160.0));
+        int sup = Math.round(MH - 3 - 15 * lleno);
+        c.rect(x - 1, 5, an + 2, 1, 4).rect(x, 6, an, MH - 7, 4).rect(x + 1, 6, an - 2, MH - 8, 0);
+        for (int i = 1; i < 4; i++) c.rect(x + an - 4, MH - 3 - i * 4, 3, 1, 3);
+        if (lleno > 0.02f) {
+            for (int i = x + 1; i < x + an - 1; i++) {
+                int o = sup + (((i + n) / 3) % 2);
+                for (int y = o; y < MH - 2; y++) c.pon(i, y, y == o ? 5 : Escena.LLUEVE);
+            }
+        }
+        if (prob >= 20 || mm > 0) {
+            for (int k = 0; k < 3; k++) {
+                int gx = 28 + k * 5, gy = 3 + ((n * 4 + k * 7) % 18);
+                c.rect(gx, gy, 1, 3, k == 1 ? 5 : Escena.LLUEVE);
+            }
+        }
+        return c;
+    }
+    /** Cobertura de nubes, de 0 a 100 %. */
+    public static Cuadro nubosidad(double pct) {
+        Cuadro c = new Cuadro(MW, MH);
+        double f = Math.max(0, Math.min(100, pct));
+        sol(c, 12, 10, 4f);
+        if (f >= 15) nube(c, 6, 10, Escena.NUBE, Escena.NUBE2);
+        if (f >= 45) nube(c, 19, 6, Escena.NUBE2, Escena.NUBE3);
+        if (f >= 75) nube(c, 14, 12, Escena.NUBE, Escena.NUBE2);
+        if (f >= 92) nube(c, 28, 12, Escena.NUBE2, Escena.NUBE3);
+        return c;
+    }
     /** Tramo de temperaturas de un día dentro del rango de la semana. */
     public static Cuadro tramo(int w, float a, float b, float punto) {
         Cuadro c = new Cuadro(w, 4);

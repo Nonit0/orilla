@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
 
 /** El lago a toda pantalla. Las barras recorren el día; deslizar el paisaje pasa a la pantalla de al lado, que ya viene pintada. */
 final class Paisaje extends View {
-    interface Oyente { void elige(int minuto); void otro(int paso); void agrega(); }
+    interface Oyente { void elige(int minuto); void otro(int paso); void agrega(); void reintenta(); }
     /** En vez de un sitio, la pantalla para añadirlo. */
     static final int MAS = -1;
     private static final class Hoja { Escena esc; Tiempo.Foto foto; Bitmap foto0; }
@@ -100,7 +100,7 @@ final class Paisaje extends View {
     void cierra() { taller.shutdownNow(); }
     void pon(Tiempo.Foto f, int techoPx) {
         foto = f; techo = (techoPx + Pixel.s - 1) / Pixel.s;
-        setContentDescription((f.estado.hayDatos ? f.reloj + ", " + f.estado.grados + " grados, " : "") + f.texto);
+        setContentDescription((f.estado.hayDatos ? f.reloj + ", " + f.estado.grados + Idioma.t(" grados, ", " degrees, ") : "") + f.texto);
         encarga();
     }
     @Override protected void onSizeChanged(int a, int b, int c, int d) { encarga(); pintaLados(); }
@@ -176,7 +176,7 @@ final class Paisaje extends View {
                 if (arrastra && !enBarras) { mide(e); ritmo.computeCurrentVelocity(1000); suelta(corre, ritmo.getXVelocity()); }
                 else if (corre != 0) suelta(0, 0);
                 else if (!arrastra && enBarras) { oyente.elige(minutoEn(e.getX()) / 60 * 60); performClick(); }
-                else if (!arrastra && foto.estado.esqueleto) performClick();
+                else if (!arrastra && (foto.estado.esqueleto || !foto.estado.hayDatos)) performClick();
                 return true;
             default: return true;
         }
@@ -191,6 +191,7 @@ final class Paisaje extends View {
     }
     @Override public boolean performClick() {
         if (foto != null && foto.estado.esqueleto) oyente.agrega();
+        else if (foto != null && !foto.estado.hayDatos) oyente.reintenta();
         return super.performClick();
     }
 

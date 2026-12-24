@@ -1,5 +1,9 @@
 build/
 *.jks
+*.keystore
 *.pass
 *.apk
 *.idsig
+*.tmp
+local.properties
+.DS_Store

@@ -84,7 +84,7 @@ public class Widget extends AppWidgetProvider {
             v.setContentDescription(android.R.id.background, f.lugar + ", "
                 + (f.estado.hayDatos ? f.estado.grados + Idioma.t(" grados, ", " degrees, ") : "") + f.texto);
             // El paisaje abre la app; las barras y el botón se quedan en el widget
-            v.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(c, 1000 + s,
+            v.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(c, 0x100000 + s,
                 new Intent(c, Inicio.class).putExtra("sitio", s).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             boolean barras = h.conBarras && f.estado.temps != null;
@@ -103,7 +103,7 @@ public class Widget extends AppWidgetProvider {
     }
 
     static PendingIntent toque(Context c, int s, int hora) {
-        return PendingIntent.getBroadcast(c, s * 100 + hora + 10, new Intent(c, Toque.class).putExtra("sitio", s).putExtra("hora", hora),
+        return PendingIntent.getBroadcast(c, 0x200000 + s * 100 + hora + 10, new Intent(c, Toque.class).putExtra("sitio", s).putExtra("hora", hora),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

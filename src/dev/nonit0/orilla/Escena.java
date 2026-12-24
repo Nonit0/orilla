@@ -83,6 +83,8 @@ public final class Escena {
         public int hora;
         /** Hora actual, para marcarla aunque se mire otra; -1 si es otro día. */
         public int ahora = -1;
+        /** Velocidad del viento en km/h (opcional). */
+        public float viento;
         public float[] temps;
         public boolean[] moja;
     }
@@ -548,11 +550,12 @@ public final class Escena {
 
     void lluvia(int n) {
         int gotas = w * suelo / 260;
+        float inclina = Math.max(.22f, Math.min(.75f, .3f + e.viento / 90f));
         for (int i = 0; i < gotas; i++) {
             int largo = 4 + (int) (azar(i, 101) * 5);
             float y0 = azar(i, 102) * suelo + n * suelo / 4f;
-            int y = Math.round(y0) % suelo, x = Math.round(azar(i, 103) * (w + 40)) - Math.round(y * .3f);
-            for (int j = 0; j < largo && y + j < suelo - 4; j++) pon(x - j / 3, y + j, i % 3 == 0 ? 5 : 4);
+            int y = Math.round(y0) % suelo, x = Math.round(azar(i, 103) * (w + 60)) - Math.round(y * inclina);
+            for (int j = 0; j < largo && y + j < suelo - 4; j++) pon(x - Math.round(j * inclina), y + j, i % 3 == 0 ? 5 : 4);
         }
         int alto = suelo - horizonte;
         for (int i = 0; i < 16; i++) {       // ondas en el agua
