@@ -98,6 +98,8 @@ public final class Escena {
     public final boolean conBarras;
     /** Widget estrecho: sin barras y con el nombre abajo, en la orilla, en vez de al lado de los grados. */
     public final boolean estrecho;
+    /** Estrecho y además bajito, como el 2×2 de algunos móviles: reloj más pequeño y sin la línea del cielo, para dejar sitio al paisaje. */
+    public final boolean bajo;
     public final int[] pal;
     final Estado e;
     final float[] t;
@@ -117,9 +119,10 @@ public final class Escena {
         this.techo = techo;
         this.w = w; this.h = h; this.e = e;
         conBarras = h >= 125 && w >= 160;
-        estrecho = w < 160 && h >= 100;
+        estrecho = w < 160 && h >= 70;
+        bajo = estrecho && techo == 0 && h < 110;
         margen = Math.max(8, Math.round(w * .07f));
-        suelo = conBarras ? h - 50 : estrecho ? h - (techo == 0 ? 50 : 34) : h - 7;
+        suelo = conBarras ? h - 50 : estrecho ? h - (bajo ? 34 : techo == 0 ? 50 : 34) : h - 7;
         horizonte = Math.round(suelo * (conBarras ? .67f : .74f));
         noche = e.momento == NOCHE;
         cerrado = e.cielo >= CUBIERTO;
@@ -617,7 +620,11 @@ public final class Escena {
         {{4, 5, 1, 5, 0, 4, 0, 1, 1, 0, 3, 0, 4, 1, 4, 9, 3, 10, 1, 10, 0, 9}},
     };
 
-    int altoNumero() { return Math.round(Math.min(Math.min(40, w * .33f), suelo * .27f)); }
+    int altoNumero() {
+        float a = suelo * .27f;
+        if (estrecho && techo == 0) a = Math.max(a, Math.min(20, suelo * .45f));     // con poco cielo, que se sigan leyendo
+        return Math.round(Math.min(Math.min(40, w * .33f), a));
+    }
 
     /** Borde izquierdo de los números, para que el texto no los pise. */
     public int inicioNumeros() {
@@ -659,7 +666,7 @@ public final class Escena {
             int ix = Math.round(x) - g / 2, iy = Math.round(y) - g / 2;
             for (int b = 0; b < g; b++) for (int a = 0; a < g; a++) {
                 boolean esquina = g > 3 && (a == 0 || a == g - 1) && (b == 0 || b == g - 1);
-                if (!esquina) pon(ix + a, iy + b, v);
+                if (!esquina) { pon(ix + a, iy + b, v); fijo(ix + a, iy + b); }     // los grados, por encima de coches y animales
             }
         }
     }

@@ -58,8 +58,8 @@ final class Pintor {
         }
         Hoja h = new Hoja();
         h.fotos = r; h.conBarras = esc.conBarras; h.zonaBarras = 47f / esc.h;
-        h.letraReloj = LETRA_RELOJ / (float) esc.h;
-        h.baseReloj = (esc.estrecho ? esc.h - 34 : esc.margen + 13) / (float) esc.h;
+        h.letraReloj = (esc.bajo ? 16 : LETRA_RELOJ) / (float) esc.h;
+        h.baseReloj = (esc.estrecho ? esc.h - (esc.bajo ? 20 : 34) : esc.margen + 13) / (float) esc.h;
         h.margenReloj = esc.margen / (float) esc.w;
         h.colorReloj = 0xff000000 | esc.pal[5];
         return h;
@@ -99,7 +99,8 @@ final class Pintor {
         p.setTextSize(14 * s);
         if (esc.estrecho && esc.techo == 0) {
             float todo = (esc.w - 2 * esc.margen) * s;
-            cv.drawText(TextUtils.ellipsize(f.lugar, p, todo, TextUtils.TruncateAt.END).toString(), m, H - 20 * s, p);
+            cv.drawText(TextUtils.ellipsize(f.lugar, p, todo, TextUtils.TruncateAt.END).toString(), m, H - (esc.bajo ? 7 : 20) * s, p);
+            if (esc.bajo) return;
             p.setTextSize(10.5f * s);
             cv.drawText(TextUtils.ellipsize(f.texto, p, todo, TextUtils.TruncateAt.END).toString(), m, H - 8 * s, p);
             return;
