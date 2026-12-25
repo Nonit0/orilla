@@ -49,12 +49,18 @@ public class Inicio extends Activity {
     private LinearLayout contenido, tiraHoras, semana, mandos;
     private HorizontalScrollView tira;
     private TextView ahoraBoton, tituloDia, consejoT, consejoD, avisoT, solT, lunaT, estado, actualizar, comparte, vacio;
+    private TextView mapaEstado, mapaPlay, mapaModo, mapaCarga;
+    private LinearLayout mapaCaja, mapaMandos, mapaLeyenda;
+    private MapaView mapaVista;
+    private Tiempo.MapaDatos mapaDatos;
+    private int mapaSitio = -1, mapaHora = 0, mapaPaso = 0;
+    private boolean mapaEnProb = false, mapaBajando = false, mapaJugando = false;
     private Pixel.Dibu gato, puntos, play, solD, lunaD;
     private Consejo consejo = new Consejo();
     private final List<View> celdas = new ArrayList<>();
     private final List<View> filas = new ArrayList<>();
-    private final TextView[] medT = new TextView[6], medD = new TextView[6];
-    private final Pixel.Dibu[] med = new Pixel.Dibu[6];
+    private final TextView[] medT = new TextView[8], medD = new TextView[8];
+    private final Pixel.Dibu[] med = new Pixel.Dibu[8];
     private View[] conDatos;
     private LinearLayout nueva, mas, aviso;
     private Pixel.Dibu avisoD;
@@ -62,9 +68,22 @@ public class Inicio extends Activity {
     /** Ventana de versión nueva, o null si no está a la vista. */
     private Dialog ventana;
     private TextView ventanaT, ventanaB;
+    private int ultimaPal = -1;
 
     private final Runnable late = new Runnable() {
-        @Override public void run() { latido++; gato.invalidate(); med[1].invalidate(); hilo.postDelayed(this, 600); }
+        @Override public void run() {
+            if (isDestroyed() || isFinishing()) return;
+            latido++;
+            gato.invalidate();
+            med[1].invalidate();
+            med[6].invalidate();
+            if (mapaDatos != null && mapaVista != null && latido % 2 == 0) {
+                mapaPaso++;
+                if (mapaJugando) mapaHora = (mapaHora + 1) % Mapa.HORAS;
+                pintaMapa();
+            }
+            hilo.postDelayed(this, 600);
+        }
     };
     private final Runnable avanza = new Runnable() {
         @Override public void run() {
@@ -154,11 +173,14 @@ public class Inicio extends Activity {
         new Thread(() -> {
             if (!Sitio.sigueme(getApplicationContext())) return;
             int s = Sitio.aqui(this);
-            runOnUiThread(() -> { if (visible && sitio == s) { o = null; dia = minuto = -1; diaPintado = -9; bajando = -1; pinta(); actualiza(0); } });
+            runOnUiThread(() -> { if (visible && !isDestroyed() && !isFinishing() && sitio == s) { o = null; dia = minuto = -1; diaPintado = -9; bajando = -1; pinta(); actualiza(0); } });
         }).start();
-        Version.oyente = this::pintaNueva;
+        Version.oyente = () -> runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaNueva(); });
         pintaNueva();
-        if (Version.tocaMirar(this)) new Thread(() -> { Version.mira(getApplicationContext()); runOnUiThread(this::pintaNueva); }).start();
+        if (Version.tocaMirar(this)) new Thread(() -> {
+            Version.mira(getApplicationContext());
+            runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaNueva(); });
+        }).start();
     }
     @Override protected void onStart() { super.onStart(); Version.delante++; }
     @Override protected void onStop() { super.onStop(); Version.delante--; if (!vuelve && !isChangingConfigurations()) deWidget = 0; }
@@ -212,7 +234,7 @@ public class Inicio extends Activity {
         Version.error = "";
         new Thread(() -> {
             try { Version.instala(getApplicationContext(), true); }
-            catch (java.io.IOException e) { runOnUiThread(() -> { Version.error = Version.motivo(e); pintaNueva(); }); }
+            catch (java.io.IOException e) { runOnUiThread(() -> { if (isDestroyed() || isFinishing()) return; Version.error = Version.motivo(e); pintaNueva(); }); }
         }).start();
     }
     @Override protected void onPause() {
@@ -226,7 +248,13 @@ public class Inicio extends Activity {
         hilo.removeCallbacks(late);
         paisaje.anima(false);
     }
-    @Override protected void onDestroy() { super.onDestroy(); paisaje.cierra(); if (ventana != null) ventana.dismiss(); }
+    @Override protected void onDestroy() {
+        hilo.removeCallbacksAndMessages(null);
+        if (mapaVista != null) mapaVista.cierra();
+        if (paisaje != null) paisaje.cierra();
+        if (ventana != null) { ventana.dismiss(); ventana = null; }
+        super.onDestroy();
+    }
 
     private void actualiza(long caduca) {
         if (bajando == sitio) return;
@@ -237,7 +265,7 @@ public class Inicio extends Activity {
             Tiempo.Datos n = Tiempo.datos(this, mio);
             runOnUiThread(() -> {
                 if (bajando == mio) bajando = -1;
-                if (sitio != mio) return;
+                if (isDestroyed() || isFinishing() || sitio != mio) return;
                 o = n; diaPintado = -9;
                 actualizar.setText(Idioma.t("Actualizar", "Update"));
                 pinta();
@@ -279,6 +307,7 @@ public class Inicio extends Activity {
             @Override public void elige(int m) { para(); minuto = m; pinta(); }
             @Override public void otro(int paso) { cambia(paso); }
             @Override public void agrega() { anade(); }
+            @Override public void reintenta() { actualiza(0); }
         });
         f.addView(paisaje, new FrameLayout.LayoutParams(-1, -1));
         // El nombre de la ciudad lo escribe el paisaje; encima va su zona de toque
@@ -426,7 +455,7 @@ public class Inicio extends Activity {
         LinearLayout medidas = new LinearLayout(this);
         medidas.setOrientation(LinearLayout.VERTICAL);
         LinearLayout fila = null;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 8; i++) {
             if (i % 2 == 0) {
                 fila = new LinearLayout(this);
                 medidas.addView(fila, mide(i == 0 ? 0 : 8));
@@ -442,7 +471,44 @@ public class Inicio extends Activity {
             fila.addView(c, p);
         }
         contenido.addView(medidas, mide(8));
-        conDatos = new View[]{tituloDia, tira, g, ts, semana, tc, cielo, tm, medidas, mandos};
+
+        TextView tmap = titulo(Idioma.t("Mapa de lluvia", "Rain map"));
+        contenido.addView(tmap, mide(28));
+        mapaCaja = tabla(LinearLayout.VERTICAL);
+        mapaVista = new MapaView(this);
+        mapaVista.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, dp(190));
+        mapaCaja.addView(mapaVista, mp);
+        mapaEstado = Pixel.texto(this, Idioma.t("Rejilla regional de unos 200 km con previsión de las próximas 12 horas.", "Regional grid around 200 km wide with the next 12 hours forecast."), 17, Pixel.SUAVE);
+        mapaCaja.addView(mapaEstado, mide(8));
+        mapaLeyenda = new LinearLayout(this);
+        mapaLeyenda.setGravity(Gravity.CENTER_VERTICAL);
+        mapaLeyenda.setVisibility(View.GONE);
+        mapaLeyenda.addView(muestraLeyenda(Escena.LLUEVE, Idioma.t("ligera", "light")));
+        mapaLeyenda.addView(muestraLeyenda(Escena.SOL, Idioma.t("moderada", "moderate")));
+        mapaLeyenda.addView(muestraLeyenda(Escena.ROJO, Idioma.t("fuerte", "heavy")));
+        mapaCaja.addView(mapaLeyenda, mide(8));
+        mapaMandos = new LinearLayout(this);
+        mapaMandos.setVisibility(View.GONE);
+        mapaPlay = Pixel.boton(this, Idioma.t("Pasar 12 h", "Play 12 h"), false, v -> {
+            mapaJugando = !mapaJugando;
+            mapaPlay.setText(mapaJugando ? Idioma.t("Pausa", "Pause") : Idioma.t("Pasar 12 h", "Play 12 h"));
+        });
+        mapaMandos.addView(mapaPlay, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams mmq = new LinearLayout.LayoutParams(0, -2, 1);
+        mmq.leftMargin = dp(8);
+        mapaModo = Pixel.boton(this, "mm", false, v -> {
+            mapaEnProb = !mapaEnProb;
+            mapaModo.setText(mapaEnProb ? "%" : "mm");
+            pintaMapa();
+        });
+        mapaMandos.addView(mapaModo, mmq);
+        mapaCaja.addView(mapaMandos, mide(10));
+        mapaCarga = Pixel.boton(this, Idioma.t("Cargar mapa de lluvia", "Load rain map"), false, v -> cargaMapa(true));
+        mapaCaja.addView(mapaCarga, mide(10));
+        contenido.addView(mapaCaja, mide(8));
+
+        conDatos = new View[]{tituloDia, tira, g, ts, semana, tc, cielo, tm, medidas, tmap, mapaCaja, mandos};
 
         estado = Pixel.texto(this, "", 17, Pixel.SUAVE);
         contenido.addView(estado, mide(28));
@@ -495,9 +561,17 @@ public class Inicio extends Activity {
             int h = f.estado.hora;
             ahoraBoton.setVisibility(minuto >= 0 || d != hoy ? View.VISIBLE : View.INVISIBLE);
             boolean otroDia = d != diaPintado;
-            if (otroDia) { pintaTira(d, hoy); pintaSemana(d, hoy); }
+            if (otroDia) { pintaTira(d, hoy); pintaSemana(d, hoy, ahora); }
             if (otroDia || h != horaPintada) { pintaHora(d, h, f, ahora); cambia = true; }
             pintaSol(d, minuto < 0 ? o.minuto(ahora) : minuto);
+            if (mapaSitio != sitio) {
+                mapaSitio = sitio;
+                mapaHora = 0;
+                mapaJugando = false;
+                mapaDatos = Tiempo.mapa(this, sitio);
+                if (mapaDatos != null && Tiempo.mapaCaducado(this, sitio)) cargaMapa(false);
+            }
+            pintaMapa();
             diaPintado = d; horaPintada = h;
             Calendar c = Calendar.getInstance();
             c.setTimeInMillis(o.bajado);
@@ -505,11 +579,13 @@ public class Inicio extends Activity {
         } else estado.setText(f.texto);
         if (cambia) {
             palPintada = Pixel.pal;
+            ultimaPal = Escena.paleta(f.estado);
             View r = (View) sc.getParent();
             r.getRootView().setBackgroundColor(Pixel.color(0));
             velo.setBackgroundColor(Pixel.color(0));
             Pixel.tinta(sc); Pixel.tinta(mandos);
             if (ventana != null) Pixel.tinta(ventana.getWindow().getDecorView());
+            pintaMapa();
         }
     }
 
@@ -531,12 +607,19 @@ public class Inicio extends Activity {
         }
     }
 
-    private void pintaSemana(int d, int hoy) {
+    private void pintaSemana(int d, int hoy, long ahora) {
         semana.removeAllViews();
         filas.clear();
         double mn = 99, mx = -99;
         for (int i = 0; i < o.cuantos(); i++) if (o.vale(i)) { mn = Math.min(mn, o.dv("temperature_2m_min", i)); mx = Math.max(mx, o.dv("temperature_2m_max", i)); }
         double base = mn, rango = Math.max(1, mx - mn);
+        double tHoy = Double.NaN;
+        if (hoy >= 0 && o.vale(hoy)) {
+            int idx = o.pos(hoy, o.hora(ahora));
+            tHoy = o.ya != null && Math.abs(ahora - o.ya.optLong("time") * 1000) < Tiempo.HORA
+                ? o.ya.optDouble("temperature_2m", o.v("temperature_2m", idx))
+                : o.v("temperature_2m", idx);
+        }
         for (int i = 0; i < o.cuantos(); i++) {
             if (!o.vale(i)) continue;
             int cual = i, cod = (int) o.dv("weather_code", i);
@@ -556,9 +639,10 @@ public class Inicio extends Activity {
             ta.setGravity(Gravity.END); tb.setGravity(Gravity.END);
             l.addView(ta, new LinearLayout.LayoutParams(0, -2, .6f));
             float x = (float) ((a - base) / rango), y = (float) ((b - base) / rango);
+            float punto = i == hoy && !Double.isNaN(tHoy) ? (float) Math.max(0, Math.min(1, (tHoy - base) / rango)) : -1f;
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, Idioma.es() ? 1.5f : 1.1f);
             tp.leftMargin = tp.rightMargin = dp(8);
-            l.addView(new Pixel.Dibu(this, w -> Dibujo.tramo(w == 0 ? 20 : w, x, y, -1)), tp);
+            l.addView(new Pixel.Dibu(this, w -> Dibujo.tramo(w == 0 ? 20 : w, x, y, punto)), tp);
             l.addView(tb, new LinearLayout.LayoutParams(0, -2, .6f));
             l.setContentDescription(nombreDia(i, hoy, true) + ", " + Tiempo.nombre(cod, false) + Idioma.t(", de ", ", ") + grados(a) + Idioma.t(" a ", " to ") + grados(b) + (p >= 5 ? Idioma.t(", lluvia ", ", rain ") + Math.round(p) + " %" : ""));
             l.setSelected(elegido);
@@ -608,6 +692,7 @@ public class Inicio extends Activity {
         int i = o.pos(d, h);
         double uv = o.v("uv_index", i), hum = o.v("relative_humidity_2m", i), roc = o.v("dew_point_2m", i), vi = o.v("wind_speed_10m", i),
             ra = o.v("wind_gusts_10m", i), di = o.v("wind_direction_10m", i), pr = o.v("pressure_msl", i), pa = o.v("pressure_msl", i - 3), km = o.v("visibility", i) / 1000,
+            mm = o.v("precipitation", i), prob = o.v("precipitation_probability", i), mmDia = o.dv("precipitation_sum", d), nubes = o.v("cloud_cover", i),
             aqi = o.aire("european_aqi", momento), p25 = o.aire("pm2_5", momento), p10 = o.aire("pm10", momento);
         medida(0, vi, Idioma.t("Viento ", "Wind ") + Tiempo.viento(vi), rumbo(di) + Idioma.t(". Rachas de ", ". Gusts of ") + Tiempo.racha(ra), w -> Dibujo.brujula((float) di + 180));
         medida(1, hum, Idioma.t("Humedad ", "Humidity ") + Math.round(hum) + " %", Idioma.t("Rocío a ", "Dew point ") + grados(roc), w -> Dibujo.tarro((float) hum / 100, latido));
@@ -618,15 +703,116 @@ public class Inicio extends Activity {
         String[] nombres = {"", Idioma.t("bueno", "good"), Idioma.t("aceptable", "fair"), Idioma.t("moderado", "moderate"), Idioma.t("malo", "poor"), Idioma.t("muy malo", "very poor"), Idioma.t("pésimo", "extremely poor")};
         medida(3, aqi, Idioma.t("Aire ", "Air: ") + nombres[na], Idioma.t("PM2,5: ", "PM2.5: ") + Math.round(p25) + ", PM10: " + Math.round(p10), w -> Dibujo.escalera(6, na));
         double dif = pr - pa;
-        medida(4, pr, Math.round(pr) + " hPa", Double.isNaN(dif) || Math.abs(dif) < 1 ? Idioma.t("Presión estable", "Pressure steady") : dif > 0 ? Idioma.t("Presión subiendo", "Pressure rising") : Idioma.t("Presión bajando", "Pressure falling"), w -> Dibujo.barometro((float) (pr - 980) / 65));
+        medida(4, pr, Math.round(pr) + " hPa", Double.isNaN(dif) || Math.abs(dif) < 1 ? Idioma.t("Presión estable", "Pressure steady") : dif > 0 ? Idioma.t("Subiendo (+", "Rising (+") + Math.round(dif) + " hPa)" : Idioma.t("Bajando (", "Falling (") + Math.round(dif) + " hPa)", w -> Dibujo.barometro((float) (pr - 980) / 65));
         medida(5, km, Idioma.t("Se ve a ", "Visible to ") + Tiempo.distancia(km), km >= 20 ? Idioma.t("Hasta la sierra", "All the way to the hills") : km >= 8 ? Idioma.t("Algo de bruma", "A bit of haze") : km >= 2 ? Idioma.t("Poca visibilidad", "Poor visibility") : Idioma.t("Niebla cerrada", "Thick fog"), w -> Dibujo.sierras(km));
+        double mmVal = Double.isNaN(mm) ? 0 : mm, probVal = Double.isNaN(prob) ? 0 : prob;
+        medida(6, Double.isNaN(mm) && Double.isNaN(prob) ? Double.NaN : mmVal,
+            Idioma.t("Lluvia ", "Rain ") + Tiempo.lluvia(mmVal),
+            Math.round(probVal) + " %" + (!Double.isNaN(mmDia) ? Idioma.t(" · Día: ", " · Day: ") + Tiempo.lluvia(mmDia) : ""),
+            w -> Dibujo.pluviometro(mmVal, probVal, latido));
+        medida(7, nubes,
+            Idioma.t("Nubes ", "Clouds ") + Math.round(nubes) + " %",
+            nubes < 15 ? Idioma.t("Cielo despejado", "Clear sky") : nubes < 50 ? Idioma.t("Algunas nubes", "A few clouds") : nubes < 85 ? Idioma.t("Bastante nublado", "Mostly cloudy") : Idioma.t("Cielo cubierto", "Overcast sky"),
+            w -> Dibujo.nubosidad(nubes));
     }
     private void medida(int i, double v, String t, String d, Pixel.Fuente f) {
         boolean hay = !Double.isNaN(v);
-        medT[i].setText(hay ? t : new String[]{Idioma.t("Viento", "Wind"), Idioma.t("Humedad", "Humidity"), "UV", Idioma.t("Aire", "Air"), Idioma.t("Presión", "Pressure"), Idioma.t("Visibilidad", "Visibility")}[i]);
+        medT[i].setText(hay ? t : new String[]{Idioma.t("Viento", "Wind"), Idioma.t("Humedad", "Humidity"), "UV", Idioma.t("Aire", "Air"), Idioma.t("Presión", "Pressure"), Idioma.t("Visibilidad", "Visibility"), Idioma.t("Lluvia", "Rain"), Idioma.t("Nubes", "Clouds")}[i]);
         medD[i].setText(hay ? d : Idioma.t("Sin datos para esta hora", "No data for this hour"));
         med[i].setVisibility(hay ? View.VISIBLE : View.INVISIBLE);
         if (hay) med[i].pon(f);
+    }
+
+    // ---------- mapa de lluvia ----------
+    private LinearLayout muestraLeyenda(int tono, String texto) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.addView(new Pixel.Dibu(this, w -> new Cuadro(4, 4).rect(0, 0, 4, 4, tono)));
+        TextView t = Pixel.texto(this, " " + texto, 15, Pixel.SUAVE);
+        l.addView(t);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        l.setLayoutParams(p);
+        return l;
+    }
+    private void cargaMapa(boolean forzar) {
+        if (mapaBajando || (!forzar && !Tiempo.mapaCaducado(this, sitio))) return;
+        int mio = sitio;
+        mapaBajando = true;
+        mapaCarga.setEnabled(false);
+        mapaCarga.setText(Idioma.t("Bajando mapa…", "Loading map…"));
+        new Thread(() -> {
+            boolean ok = Tiempo.bajaMapa(getApplicationContext(), mio);
+            Tiempo.MapaDatos md = ok ? Tiempo.mapa(getApplicationContext(), mio) : null;
+            runOnUiThread(() -> {
+                mapaBajando = false;
+                if (isDestroyed() || isFinishing() || sitio != mio) return;
+                mapaCarga.setEnabled(true);
+                if (md != null) {
+                    mapaDatos = md;
+                    mapaHora = 0;
+                    pintaMapa();
+                } else {
+                    mapaCarga.setText(Idioma.t("Cargar mapa de lluvia", "Load rain map"));
+                    mapaEstado.setText(Idioma.t("No he podido bajar el mapa. Mira la conexión.", "Could not download the map. Check your connection."));
+                }
+            });
+        }).start();
+    }
+    private void pintaMapa() {
+        if (mapaVista == null) return;
+        boolean hay = mapaDatos != null;
+        mapaVista.setVisibility(hay ? View.VISIBLE : View.GONE);
+        mapaMandos.setVisibility(hay ? View.VISIBLE : View.GONE);
+        mapaLeyenda.setVisibility(hay ? View.VISIBLE : View.GONE);
+        mapaCarga.setText(hay ? Idioma.t("Actualizar mapa", "Refresh map") : Idioma.t("Cargar mapa de lluvia", "Load rain map"));
+        if (!hay) return;
+        int h = Math.max(0, Math.min(Mapa.HORAS - 1, mapaHora));
+        int pIdx = ultimaPal >= 0 ? ultimaPal : 3;
+        boolean noche = pIdx == 0 || pIdx == 6;
+        int[] px = Mapa.pinta(MapaView.W, MapaView.H, mapaDatos.relieve, mapaDatos.mm[h], mapaDatos.prob[h],
+            mapaEnProb, Pixel.pal, Escena.rampas(pIdx), noche, mapaPaso);
+        mapaVista.pon(px);
+        long ms = mapaDatos.horas[h];
+        String horaTx = ms > 0 ? Tiempo.reloj(ms, mapaDatos.zona) : "+" + h + " h";
+        float mx = Mapa.max(mapaEnProb ? mapaDatos.prob[h] : mapaDatos.mm[h]);
+        int centro = Mapa.PUNTOS / 2;
+        float aqui = mapaEnProb ? mapaDatos.prob[h][centro] : mapaDatos.mm[h][centro];
+        String resumen = mapaEnProb
+            ? Idioma.t("Aquí ", "Here ") + Math.round(aqui) + " % · " + Idioma.t("Máx. en 100 km: ", "Max in 100 km: ") + Math.round(mx) + " %"
+            : Idioma.t("Aquí ", "Here ") + Tiempo.lluvia(aqui) + " · " + Idioma.t("Máx. en 100 km: ", "Max in 100 km: ") + Tiempo.lluvia(mx);
+        mapaEstado.setText(horaTx + " · " + resumen + (mapaDatos.relieve == null ? "" : Idioma.t(" · Relieve real", " · Real relief")));
+        mapaPlay.setText(mapaJugando ? Idioma.t("Pausa", "Pause") : Idioma.t("Pasar 12 h", "Play 12 h"));
+    }
+    /** Lienzo ligero para el mapa de lluvia en pixel art (sin filtro al escalar). */
+    private final class MapaView extends View {
+        static final int W = 120, H = 76;
+        private final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+        private final android.graphics.Paint paint = new android.graphics.Paint();
+        private final android.graphics.Rect dst = new android.graphics.Rect();
+        MapaView(android.content.Context c) {
+            super(c);
+            paint.setFilterBitmap(false);
+            setContentDescription(Idioma.t("Mapa regional de lluvia para las próximas 12 horas. Toca o desliza para cambiar de hora.", "Regional rain map for the next 12 hours. Tap or drag to change the hour."));
+        }
+        void pon(int[] px) { bmp.setPixels(px, 0, W, 0, 0, W, H); invalidate(); }
+        void cierra() { if (!bmp.isRecycled()) bmp.recycle(); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            if (bmp.isRecycled()) return;
+            dst.set(0, 0, getWidth(), getHeight());
+            c.drawBitmap(bmp, null, dst, paint);
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (mapaDatos == null || getWidth() <= 0) return super.onTouchEvent(e);
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+                mapaJugando = false;
+                int nh = Math.max(0, Math.min(Mapa.HORAS - 1, (int) (e.getX() / getWidth() * Mapa.HORAS)));
+                if (nh != mapaHora) { mapaHora = nh; pintaMapa(); }
+                return true;
+            }
+            return true;
+        }
     }
 
     // ---------- textos ----------

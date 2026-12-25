@@ -23,6 +23,11 @@ public class Widget extends AppWidgetProvider {
     static final Class<?>[] TAMANOS = {Chico.class, Ancho.class, Widget.class};
 
     static final int[] FOTOS = {R.id.f0, R.id.f1, R.id.f2, R.id.f3};
+    private static final int[] HORAS = {
+        R.id.h0, R.id.h1, R.id.h2, R.id.h3, R.id.h4, R.id.h5, R.id.h6, R.id.h7,
+        R.id.h8, R.id.h9, R.id.h10, R.id.h11, R.id.h12, R.id.h13, R.id.h14, R.id.h15,
+        R.id.h16, R.id.h17, R.id.h18, R.id.h19, R.id.h20, R.id.h21, R.id.h22, R.id.h23
+    };
 
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         Tarea.programa(c);
@@ -127,9 +132,8 @@ public class Widget extends AppWidgetProvider {
             int zona = Math.round(al * d * h.zonaBarras);
             v.setViewPadding(R.id.mando, 0, 0, 0, zona);
             for (int i = 0; i < 24; i++) {
-                int barra = c.getResources().getIdentifier("h" + i, "id", c.getPackageName());
-                v.setViewPadding(barra, 0, zona, 0, 0);
-                v.setOnClickPendingIntent(barra, toque(c, s, i));
+                v.setViewPadding(HORAS[i], 0, zona, 0, 0);
+                v.setOnClickPendingIntent(HORAS[i], toque(c, s, i));
             }
             m.updateAppWidget(id, v);
         }

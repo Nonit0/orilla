@@ -53,7 +53,7 @@ public class Ajustes extends Activity {
     private final ExecutorService taller = Executors.newSingleThreadExecutor();
     private View[] paraBuscar;
     private ScrollView fondo;
-    private TextView aviso, versionT, solaB, miraB;
+    private TextView aviso, versionT, buscaAutoB, solaB, miraB;
     private int widgetId;
     private final Handler hilo = new Handler(Looper.getMainLooper());
     private int paso = 0;
@@ -146,8 +146,10 @@ public class Ajustes extends Activity {
         versionT = Pixel.texto(this, "", 18, Pixel.SUAVE);
         versionT.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         l.addView(versionT, medida(10));
+        buscaAutoB = Pixel.boton(this, "", false, v -> cambiaBuscaAuto());
+        l.addView(buscaAutoB, medida(14));
         solaB = Pixel.boton(this, "", false, v -> cambiaSola());
-        if (Version.puedeSola()) l.addView(solaB, medida(14));
+        if (Version.puedeSola()) l.addView(solaB, medida(8));
         miraB = Pixel.boton(this, "", false, v -> version());
         l.addView(miraB, medida(8));
         if (getIntent().getBooleanExtra("buscar", false)) {
@@ -171,25 +173,34 @@ public class Ajustes extends Activity {
         super.onResume();
         hilo.post(anima);
         if (unidades != null) montaUnidades();
-        Version.oyente = () -> pintaVersion("");
+        Version.oyente = () -> runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaVersion(""); });
         Tarea.programaVersion(this);
         pintaVersion("");
     }
-    @Override protected void onPause() { super.onPause(); hilo.removeCallbacks(anima); Version.oyente = null; }
+    @Override protected void onPause() { super.onPause(); if (oye != null) { paraUbicacion(); aviso.setText(""); } hilo.removeCallbacks(anima); Version.oyente = null; }
     @Override protected void onDestroy() { super.onDestroy(); paraUbicacion(); taller.shutdownNow(); }
 
     // ---------- versiones ----------
     private void pintaVersion(String nota) {
+        boolean auto = Version.buscaAuto(this);
         String v = Version.nueva(this), t = Idioma.t("Tienes la ", "You have ") + Version.mia(this) + (v == null ? "." : Idioma.t(" y ya está la ", " and there is a new one, ") + v + ".");
         boolean quiere = Version.quiereSola(this), sola = Version.sola(this);
-        if (sola) t += Idioma.t(" Orilla mira una vez al día si hay otra y la instala sola cuando no la estás usando.", " Orilla checks once a day and installs new ones by itself while you are not using it.");
+        if (!auto) t += Idioma.t(" La búsqueda automática está apagada.", " Automatic update checks are off.");
+        else if (sola) t += Idioma.t(" Orilla mira una vez al día si hay otra y la instala sola cuando no la estás usando.", " Orilla checks once a day and installs new ones by itself while you are not using it.");
         else if (quiere) t += Idioma.t(" Para que se instale sola, falta que dejes a Orilla instalar apps.", " To install them by itself, Orilla still needs permission to install apps.");
         else if (Version.puedeSola()) t += Idioma.t(" Orilla puede instalar las nuevas sola. Android te pedirá una vez que la dejes instalar apps.", " Orilla can install new ones by itself. Android will ask you once to let it install apps.");
         if (!Version.error.isEmpty()) nota = Version.error;
         versionT.setText(nota.isEmpty() ? t : t + "\n" + nota);
+        buscaAutoB.setText(auto ? Idioma.t("Buscar al abrir: sí", "Check on open: on") : Idioma.t("Buscar al abrir: no", "Check on open: off"));
+        solaB.setVisibility(auto && Version.puedeSola() ? View.VISIBLE : View.GONE);
         solaB.setText(sola ? Idioma.t("Dejar de instalarlas solas", "Stop installing them automatically") : quiere ? Idioma.t("Dar el permiso", "Give permission") : Idioma.t("Instalarlas solas", "Install them automatically"));
         miraB.setText(v == null ? Idioma.t("Buscar versión nueva", "Check for a new version") : Idioma.t("Instalar la ", "Install ") + v);
         miraB.setEnabled(true);
+    }
+    private void cambiaBuscaAuto() {
+        Version.ponBuscaAuto(this, !Version.buscaAuto(this));
+        Tarea.programaVersion(this);
+        pintaVersion("");
     }
     private void cambiaSola() {
         boolean quiere = !Version.sola(this);
@@ -215,7 +226,7 @@ public class Ajustes extends Activity {
             } else if (!Version.mira(getApplicationContext())) nota = Idioma.t("No he podido mirarlo. Prueba en un rato.", "Could not check. Try again in a while.");
             else if (Version.nueva(this) == null) nota = Idioma.t("Es la última.", "You have the latest one.");
             String n = nota;
-            runOnUiThread(() -> pintaVersion(n));
+            runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaVersion(n); });
         }).start();
     }
 
@@ -225,7 +236,8 @@ public class Ajustes extends Activity {
         int s = Pixel.s, an = getResources().getDisplayMetrics().widthPixels - dp(32), al = 74 * s;
         cuadros.removeAllViews();
         vistas.clear();
-        for (int sitio : sitios) {
+        for (int idx = 0; idx < sitios.size(); idx++) {
+            int sitio = sitios.get(idx);
             FrameLayout f = new FrameLayout(this);
             ImageView v = new ImageView(this);
             v.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -236,6 +248,7 @@ public class Ajustes extends Activity {
                 LinearLayout b = new LinearLayout(this);
                 if (sitios.size() > 1) chico(b, Idioma.t("Quitar", "Remove"), sitio, () -> quita(sitio));
                 chico(b, Idioma.t("Renombrar", "Rename"), sitio, () -> renombra(sitio));
+                if (idx > 0) chico(b, Idioma.t("Primero", "First"), sitio, () -> primero(sitio));
                 FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
                 p.leftMargin = p.bottomMargin = dp(10);
                 f.addView(b, p);
@@ -286,8 +299,10 @@ public class Ajustes extends Activity {
                 f.estado.paisaje = cual < 0 ? suyo : cual;
                 f.estado.hayDatos = false;
                 Escena e = new Escena(an / px, an * 5 / 9 / px, f.estado);
-                Bitmap b = Bitmap.createScaledBitmap(Bitmap.createBitmap(e.pinta(1), e.w, e.h, Bitmap.Config.ARGB_8888), e.w * px, e.h * px, false);
-                runOnUiThread(() -> v.setImageBitmap(b));
+                Bitmap crudo = Bitmap.createBitmap(e.pinta(1), e.w, e.h, Bitmap.Config.ARGB_8888);
+                Bitmap b = Bitmap.createScaledBitmap(crudo, e.w * px, e.h * px, false);
+                if (b != crudo) crudo.recycle();
+                runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) v.setImageBitmap(b); });
             });
         }
     }
@@ -351,7 +366,7 @@ public class Ajustes extends Activity {
             Tiempo.Foto f = Tiempo.foto(this, sitio, System.currentTimeMillis());
             Bitmap[] b = Pintor.pinta(this, f, an, al, Escena.FOTOGRAMAS, false).fotos;
             runOnUiThread(() -> {
-                if (!vistas.containsKey(v)) return;
+                if (isDestroyed() || isFinishing() || !vistas.containsKey(v)) return;
                 vistas.put(v, b);
                 v.setImageBitmap(b[0]);
                 if (sitio == Sitio.visto(this)) {
@@ -385,6 +400,11 @@ public class Ajustes extends Activity {
             new Thread(() -> Widget.pintaTodos(c)).start();
         }
         finish();
+    }
+    private void primero(int sitio) {
+        Sitio.primero(this, sitio);
+        monta();
+        aviso.setText(Tiempo.lugar(this, sitio) + Idioma.t(" ahora va primero.", " is now first."));
     }
     private void quita(int sitio) {
         String n = Tiempo.lugar(this, sitio);
@@ -459,9 +479,9 @@ public class Ajustes extends Activity {
         new Thread(() -> {
             try {
                 JSONArray r = new JSONObject(Tiempo.baja("https://geocoding-api.open-meteo.com/v1/search?count=6&language=" + Idioma.codigo() + "&name=" + Uri.encode(q))).optJSONArray("results");
-                runOnUiThread(() -> resultados(r, q));
+                runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) resultados(r, q); });
             } catch (Exception e) {
-                runOnUiThread(() -> aviso.setText(Idioma.t("No he podido buscar. Mira la conexión.", "Could not search. Check your connection.")));
+                runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) aviso.setText(Idioma.t("No he podido buscar. Mira la conexión.", "Could not search. Check your connection.")); });
             }
         }).start();
     }
@@ -540,7 +560,7 @@ public class Ajustes extends Activity {
     private void ponWidget(int sitio) {
         AppWidgetManager m = AppWidgetManager.getInstance(this);
         // Android añade el número del widget a este aviso, por eso tiene que ser modificable
-        PendingIntent p = PendingIntent.getBroadcast(this, sitio * 100 + 97 + tamano, new Intent(this, Toque.class).putExtra("sitio", sitio).putExtra("hora", Toque.PUESTO),
+        PendingIntent p = PendingIntent.getBroadcast(this, 200_000 + sitio * 4 + tamano, new Intent(this, Toque.class).putExtra("sitio", sitio).putExtra("hora", Toque.PUESTO),
             PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
         if (!m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(this, Widget.TAMANOS[tamano]), null, p))
             widgetT.setText(Idioma.t("Tu pantalla de inicio no deja ponerlo desde aquí. Mantén pulsado un hueco, entra en Widgets y busca Orilla.", "Your home screen does not allow adding it from here. Long-press an empty spot, open Widgets and look for Orilla."));
