@@ -90,6 +90,8 @@ public final class Escena {
         public int hora;
         /** Hora actual, para marcarla aunque se mire otra; -1 si es otro día. */
         public int ahora = -1;
+        /** Velocidad del viento en km/h, para inclinar la lluvia. */
+        public float viento;
         public float[] temps;
         public boolean[] moja;
     }
@@ -291,21 +293,24 @@ public final class Escena {
     }
 
     void cielo(int n) {
+        float solFuerza = noche ? 1.9f * luz() : 1.7f;
+        float invSolR = 1f / solR;
         for (int y = 0; y <= horizonte; y++) {
             float v = y / (float) horizonte;
+            float baseCielo = cerrado ? mezcla(.55f, 3.3f, v * v) : mezcla(noche ? .35f : 1.75f, noche ? 3.5f : 3.35f, (float) Math.pow(v, 1.5));
+            float ampNube = 2.6f * (1 - v * .6f);
+            float dy = y - solY;
             for (int x = 0; x < w; x++) {
                 float s;
                 if (cerrado) {
                     float m = fbm(x / 34f + y / 60f, y / 11f);
-                    s = mezcla(.55f, 3.3f, v * v) + (m - .5f) * 2.6f * (1 - v * .6f);
+                    s = baseCielo + (m - .5f) * ampNube;
                     if (e.cielo == NIEVE || e.cielo == CUBIERTO) s += .5f;
                     if (e.cielo == NIEBLA) s = 2.4f + v * 1.3f + (m - .5f);
                 } else {
-                    s = mezcla(noche ? .35f : 1.75f, noche ? 3.5f : 3.35f, (float) Math.pow(v, 1.5));
-                    float dx = x - solX, dy = y - solY;
-                    float d = (float) Math.sqrt(dx * dx + dy * dy) / solR;
-                    s += (noche ? 1.9f * luz() : 1.7f) * (float) Math.exp(-(d - 1) / 2.1f);
-                    s = Math.min(s, 4.3f);
+                    float dx = x - solX;
+                    float d = (float) Math.sqrt(dx * dx + dy * dy) * invSolR;
+                    s = Math.min(baseCielo + solFuerza * (float) Math.exp(-(d - 1) / 2.1f), 4.3f);
                 }
                 t[y * w + x] = s * k;
             }
@@ -573,13 +578,23 @@ public final class Escena {
         }
     }
 
+    private static final float[] SIN_ONDA = new float[40], COS_ONDA = new float[40];
+    static {
+        for (int g = 0; g < 40; g++) {
+            double q = g * Math.PI / 20;
+            SIN_ONDA[g] = (float) Math.sin(q);
+            COS_ONDA[g] = (float) Math.cos(q);
+        }
+    }
+
     void lluvia(int n) {
         int gotas = w * suelo / 260;
+        float inc = Math.max(.2f, Math.min(.75f, .25f + e.viento / 85f));
         for (int i = 0; i < gotas; i++) {
             int largo = 4 + (int) (azar(i, 101) * 5);
             float y0 = azar(i, 102) * suelo + n * suelo / 4f;
-            int y = Math.round(y0) % suelo, x = Math.round(azar(i, 103) * (w + 40)) - Math.round(y * .3f);
-            for (int j = 0; j < largo && y + j < suelo - 4; j++) pon(x - j / 3, y + j, i % 3 == 0 ? 5 : 4);
+            int y = Math.round(y0) % suelo, x = Math.round(azar(i, 103) * (w + 40)) - Math.round(y * inc);
+            for (int j = 0; j < largo && y + j < suelo - 4; j++) pon(x - Math.round(j * inc), y + j, i % 3 == 0 ? 5 : 4);
         }
         int alto = suelo - horizonte;
         if (e.paisaje == Paraje.CAMPO || e.paisaje == Paraje.DESIERTO) return;
@@ -588,10 +603,10 @@ public final class Escena {
             float p = .15f + .75f * azar(i, 111);
             int cx = Math.round(azar(i, 112) * w), cy = horizonte + Math.round(p * alto);
             float rx = (1.5f + edad * 2.2f) * (.5f + p), ry = rx * .36f;
+            float v = edad == 3 ? 3 : 4.3f;
             for (int g = 0; g < 40; g++) {
-                double q = g * Math.PI / 20;
-                int y = cy + (int) Math.round(Math.sin(q) * ry);
-                if (y < suelo - 5) pon(cx + (int) Math.round(Math.cos(q) * rx), y, edad == 3 ? 3 : 4.3f);
+                int y = cy + Math.round(SIN_ONDA[g] * ry);
+                if (y < suelo - 5) pon(cx + Math.round(COS_ONDA[g] * rx), y, v);
             }
         }
     }

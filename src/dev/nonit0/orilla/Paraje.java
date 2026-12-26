@@ -408,6 +408,10 @@ final class Paraje {
         final Cuadro c; final int x, y;
         Vivo(Cuadro c, float x, float y) { this.c = c; this.x = Math.round(x); this.y = Math.round(y) - c.h; }
     }
+    /** Si ese paisaje tiene coches, gente o animales animados encima. */
+    static boolean tieneVivos(int paisaje) {
+        return paisaje == CIUDAD || paisaje == CAMPO || paisaje == DESIERTO;
+    }
     /** En la app se dibujan aparte, en el segundo en que se esté; en el widget van dentro de sus 4 fotogramas. */
     static java.util.List<Vivo> vivos(Escena s, double segundos) {
         switch (s.e.esqueleto ? LAGO : s.e.paisaje) {

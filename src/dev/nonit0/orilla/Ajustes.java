@@ -171,11 +171,11 @@ public class Ajustes extends Activity {
         super.onResume();
         hilo.post(anima);
         if (unidades != null) montaUnidades();
-        Version.oyente = () -> pintaVersion("");
+        Version.oyente = () -> runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaVersion(""); });
         Tarea.programaVersion(this);
         pintaVersion("");
     }
-    @Override protected void onPause() { super.onPause(); hilo.removeCallbacks(anima); Version.oyente = null; }
+    @Override protected void onPause() { super.onPause(); if (oye != null) { paraUbicacion(); aviso.setText(""); } hilo.removeCallbacks(anima); Version.oyente = null; }
     @Override protected void onDestroy() { super.onDestroy(); paraUbicacion(); taller.shutdownNow(); }
 
     // ---------- versiones ----------
@@ -286,8 +286,10 @@ public class Ajustes extends Activity {
                 f.estado.paisaje = cual < 0 ? suyo : cual;
                 f.estado.hayDatos = false;
                 Escena e = new Escena(an / px, an * 5 / 9 / px, f.estado);
-                Bitmap b = Bitmap.createScaledBitmap(Bitmap.createBitmap(e.pinta(1), e.w, e.h, Bitmap.Config.ARGB_8888), e.w * px, e.h * px, false);
-                runOnUiThread(() -> v.setImageBitmap(b));
+                Bitmap crudo = Bitmap.createBitmap(e.pinta(1), e.w, e.h, Bitmap.Config.ARGB_8888);
+                Bitmap b = Bitmap.createScaledBitmap(crudo, e.w * px, e.h * px, false);
+                if (b != crudo) crudo.recycle();
+                runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) v.setImageBitmap(b); });
             });
         }
     }
@@ -351,7 +353,7 @@ public class Ajustes extends Activity {
             Tiempo.Foto f = Tiempo.foto(this, sitio, System.currentTimeMillis());
             Bitmap[] b = Pintor.pinta(this, f, an, al, Escena.FOTOGRAMAS, false).fotos;
             runOnUiThread(() -> {
-                if (!vistas.containsKey(v)) return;
+                if (isDestroyed() || isFinishing() || !vistas.containsKey(v)) return;
                 vistas.put(v, b);
                 v.setImageBitmap(b[0]);
                 if (sitio == Sitio.visto(this)) {
@@ -540,7 +542,7 @@ public class Ajustes extends Activity {
     private void ponWidget(int sitio) {
         AppWidgetManager m = AppWidgetManager.getInstance(this);
         // Android añade el número del widget a este aviso, por eso tiene que ser modificable
-        PendingIntent p = PendingIntent.getBroadcast(this, sitio * 100 + 97 + tamano, new Intent(this, Toque.class).putExtra("sitio", sitio).putExtra("hora", Toque.PUESTO),
+        PendingIntent p = PendingIntent.getBroadcast(this, 200_000 + sitio * 4 + tamano, new Intent(this, Toque.class).putExtra("sitio", sitio).putExtra("hora", Toque.PUESTO),
             PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
         if (!m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(this, Widget.TAMANOS[tamano]), null, p))
             widgetT.setText(Idioma.t("Tu pantalla de inicio no deja ponerlo desde aquí. Mantén pulsado un hueco, entra en Widgets y busca Orilla.", "Your home screen does not allow adding it from here. Long-press an empty spot, open Widgets and look for Orilla."));

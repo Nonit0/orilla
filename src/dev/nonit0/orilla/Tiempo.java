@@ -41,7 +41,7 @@ final class Tiempo {
         prefs(c, s).edit().putString("lugar", nombre)
             .putString("lat", dosCifras(lat))
             .putString("lon", dosCifras(lon))
-            .remove("apodo").remove("datos").remove("paraje").remove("aire").remove("bajado").remove("elegida").commit();
+            .remove("apodo").remove("datos").remove("paraje").remove("aire").remove("bajado").remove("elegida").remove("elegidaEn").commit();
     }
 
     private static String dosCifras(double g) { return String.format(Locale.ROOT, "%.2f", g); }
@@ -76,7 +76,7 @@ final class Tiempo {
         String lat = p.getString("lat", "40.42"), lon = p.getString("lon", "-3.70"), donde = "latitude=" + lat + "&longitude=" + lon;
         try {
             String t = baja("https://api.open-meteo.com/v1/forecast?" + donde
-                + "&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,"
+                + "&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,"
                 + "dew_point_2m,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,uv_index"
                 + "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"
                 + "&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=8");
@@ -156,10 +156,13 @@ final class Tiempo {
         final double lat, lon;
         final long bajado;
         private final int[][] pos;
+        private final long[] inicios;
+        private final Calendar cal;
 
         private Datos(SharedPreferences p) throws JSONException {
             JSONObject o = new JSONObject(p.getString("datos", ""));
             zona = TimeZone.getTimeZone(o.getString("timezone"));
+            cal = Calendar.getInstance(zona);
             horas = o.getJSONObject("hourly"); dias = o.getJSONObject("daily"); ya = o.optJSONObject("current");
             th = horas.getJSONArray("time"); tdia = dias.getJSONArray("time");
             lat = Double.parseDouble(p.getString("lat", "40.42")); lon = Double.parseDouble(p.getString("lon", "-3.70"));
@@ -167,38 +170,49 @@ final class Tiempo {
             JSONObject a = null;
             try { a = new JSONObject(p.getString("aire", "")).getJSONObject("hourly"); } catch (JSONException e) { /* sin aire */ }
             aire = a;
-            pos = new int[tdia.length()][];
-            for (int d = 0; d < pos.length; d++) {
-                // Las horas se buscan por su hora de reloj, así el cambio de hora no descoloca las barras
-                int[] r = new int[24];
-                java.util.Arrays.fill(r, -1);
-                Calendar cal = Calendar.getInstance(zona);
-                for (int i = 0; i < th.length(); i++) {
-                    long ms = th.getLong(i) * 1000;
-                    if (ms < inicio(d) || ms >= inicio(d + 1) || Double.isNaN(v("temperature_2m", i)) || Double.isNaN(v("weather_code", i))) continue;
-                    cal.setTimeInMillis(ms);
-                    r[cal.get(Calendar.HOUR_OF_DAY)] = i;
-                }
+            int nd = tdia.length();
+            inicios = new long[nd + 1];
+            for (int d = 0; d < nd; d++) inicios[d] = tdia.optLong(d) * 1000L;
+            if (nd > 0) {
+                cal.setTimeInMillis(inicios[nd - 1]);
+                cal.add(Calendar.DAY_OF_MONTH, 1);
+                inicios[nd] = cal.getTimeInMillis();
+            }
+            pos = new int[nd][];
+            JSONArray temps = horas.optJSONArray("temperature_2m"), cods = horas.optJSONArray("weather_code");
+            int nh = th.length();
+            // Una sola pasada por las horas: evita miles de asignaciones de Calendar y bucles anidados
+            int d = 0;
+            for (int i = 0; i < nh && d < nd; i++) {
+                long ms = th.optLong(i) * 1000L;
+                while (d < nd && ms >= inicios[d + 1]) d++;
+                if (d >= nd || ms < inicios[d]) continue;
+                if (temps == null || cods == null || Double.isNaN(temps.optDouble(i)) || Double.isNaN(cods.optDouble(i))) continue;
+                if (pos[d] == null) { pos[d] = new int[24]; java.util.Arrays.fill(pos[d], -1); }
+                cal.setTimeInMillis(ms);
+                pos[d][cal.get(Calendar.HOUR_OF_DAY)] = i;
+            }
+            for (int j = 0; j < nd; j++) {
+                int[] r = pos[j];
+                if (r == null) continue;
                 for (int i = 1; i < 24; i++) if (r[i] < 0) r[i] = r[i - 1];
                 for (int i = 22; i >= 0; i--) if (r[i] < 0) r[i] = r[i + 1];
-                pos[d] = r[0] < 0 ? null : r;
+                if (r[0] < 0) pos[j] = null;
             }
         }
         int cuantos() { return tdia.length(); }
         boolean vale(int d) { return d >= 0 && d < pos.length && pos[d] != null; }
         long inicio(int d) {
-            Calendar c = Calendar.getInstance(zona);
-            c.setTimeInMillis(tdia.optLong(Math.min(d, tdia.length() - 1)) * 1000);
-            if (d >= tdia.length()) c.add(Calendar.DAY_OF_MONTH, 1);
-            return c.getTimeInMillis();
+            if (inicios.length == 0) return 0;
+            return inicios[Math.max(0, Math.min(d, inicios.length - 1))];
         }
         /** Día de la lista al que pertenece un instante, o -1 si la previsión no lo cubre. */
         int dia(long ms) {
-            for (int d = 0; d < cuantos(); d++) if (ms >= inicio(d) && ms < inicio(d + 1)) return vale(d) ? d : -1;
+            for (int d = 0; d < pos.length; d++) if (ms >= inicios[d] && ms < inicios[d + 1]) return pos[d] != null ? d : -1;
             return -1;
         }
-        int hora(long ms) { Calendar c = Calendar.getInstance(zona); c.setTimeInMillis(ms); return c.get(Calendar.HOUR_OF_DAY); }
-        int minuto(long ms) { Calendar c = Calendar.getInstance(zona); c.setTimeInMillis(ms); return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE); }
+        int hora(long ms) { synchronized (cal) { cal.setTimeInMillis(ms); return cal.get(Calendar.HOUR_OF_DAY); } }
+        int minuto(long ms) { synchronized (cal) { cal.setTimeInMillis(ms); return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE); } }
         int pos(int d, int h) { return pos[d][h]; }
         long momento(int d, int min) { return th.optLong(pos[d][min / 60]) * 1000 + min % 60 * MINUTO; }
         /** Dato horario, o NaN si no lo hay. */
@@ -314,7 +328,9 @@ final class Tiempo {
         f.lugar = lugar(c, sitio);
         Escena.Estado e = f.estado;
         e.paisaje = paisaje(c, sitio);
-        e.tropical = Math.abs(Double.parseDouble(prefs(c, sitio).getString("lat", "40.42"))) < 30;
+        double lat = o != null ? o.lat : 40.42;
+        if (o == null) { try { lat = Double.parseDouble(prefs(c, sitio).getString("lat", "40.42")); } catch (NumberFormatException ex) { /* Madrid */ } }
+        e.tropical = Math.abs(lat) < 30;
         if (o == null || !o.vale(dia)) {
             // Sin datos: paisaje según el reloj del móvil y aviso
             e.hayDatos = false;
@@ -338,11 +354,14 @@ final class Tiempo {
         long momento = presente ? ahora : o.momento(dia, minuto);
         int codigo = (int) o.v("weather_code", i);
         double grados = o.v("temperature_2m", i), sig = o.v("temperature_2m", i + 1);
+        double viento = o.v("wind_speed_10m", i);
         if (!Double.isNaN(sig)) grados += (sig - grados) * (minuto % 60) / 60.0;
         if (presente && o.ya != null && Math.abs(ahora - o.ya.optLong("time") * 1000) < HORA) {
             grados = o.ya.optDouble("temperature_2m", grados); codigo = o.ya.optInt("weather_code", codigo);
+            viento = o.ya.optDouble("wind_speed_10m", viento);
         }
         e.grados = (int) grados(grados);
+        e.viento = Double.isNaN(viento) ? 0f : (float) viento;
         e.cielo = Escena.cieloDe(codigo);
         e.fase = Astro.fase(momento);
         long s = o.sale(dia), q = o.pone(dia);
