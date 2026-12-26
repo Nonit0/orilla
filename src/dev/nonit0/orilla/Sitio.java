@@ -54,6 +54,13 @@ final class Sitio {
         guarda(c, l);
         Tiempo.prefs(c, s).edit().clear().commit();
     }
+    /** Pone un sitio en primer lugar. */
+    static synchronized void primero(Context c, int s) {
+        List<Integer> l = todos(c);
+        if (!l.remove((Integer) s)) return;
+        l.add(0, s);
+        guarda(c, l);
+    }
 
     /** El sitio que se añadió con «Usar mi ubicación» y va detrás del móvil, o -1. */
     static int aqui(Context c) {

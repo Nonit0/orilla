@@ -28,7 +28,7 @@ public class Tarea extends JobService {
     }
     /** Devuelve false si hay que volver a intentarlo dentro de un rato. */
     private static boolean version(Context c) {
-        if (!Version.sola(c)) return true;
+        if (!Version.buscaAuto(c) || !Version.sola(c)) return true;
         if (!Version.mira(c)) return false;
         String v = Version.nueva(c);
         if (v == null || v.equals(Version.prefs(c).getString("fallida", ""))) return true;

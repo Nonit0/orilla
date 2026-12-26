@@ -61,7 +61,7 @@ public class Version extends BroadcastReceiver {
 
     static boolean puedeSola() { return Build.VERSION.SDK_INT >= 31; }
     static boolean permiso(Context c) { return c.getPackageManager().canRequestPackageInstalls(); }
-    static boolean quiereSola(Context c) { return puedeSola() && prefs(c).getBoolean("sola", false); }
+    static boolean quiereSola(Context c) { return puedeSola() && buscaAuto(c) && prefs(c).getBoolean("sola", false); }
     static boolean sola(Context c) { return quiereSola(c) && permiso(c); }
 
     /** Versión de la que ya se ha dicho «Ahora no» desde que se abrió la app. */
@@ -74,8 +74,13 @@ public class Version extends BroadcastReceiver {
     }
     static void calla(Context c) { prefs(c).edit().putString("callada", nueva(c)).commit(); }
 
-    /** Al abrir la app se mira como mucho una vez por hora. */
+    /** Si el usuario permite buscar versiones nuevas en GitHub automáticamente. */
+    static boolean buscaAuto(Context c) { return prefs(c).getBoolean("auto", true); }
+    static void ponBuscaAuto(Context c, boolean si) { prefs(c).edit().putBoolean("auto", si).commit(); }
+
+    /** Al abrir la app se mira como mucho una vez por hora, si está activado. */
     static boolean tocaMirar(Context c) {
+        if (!buscaAuto(c)) return false;
         long hace = System.currentTimeMillis() - prefs(c).getLong("mirado", 0);
         return hace < 0 || hace > Tiempo.HORA;
     }
