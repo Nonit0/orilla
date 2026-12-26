@@ -42,6 +42,7 @@ public final class Escena {
     };
     private static final int[][][] HECHAS = new int[CIELOS.length][][];
     public static int[] pal(Estado e) { return rampas(paleta(e))[CIELO]; }
+    public static int[][] rampas(Estado e) { return rampas(paleta(e)); }
     static synchronized int[][] rampas(int p) {
         if (HECHAS[p] == null) {
             int[][] r = new int[MATERIAS.length][];

@@ -49,6 +49,13 @@ public class Inicio extends Activity {
     private LinearLayout contenido, tiraHoras, semana, mandos;
     private HorizontalScrollView tira;
     private TextView ahoraBoton, tituloDia, consejoT, consejoD, avisoT, solT, lunaT, estado, actualizar, comparte, vacio;
+    private TextView mapaEstado, mapaPlay, mapaModo, mapaCarga;
+    private LinearLayout mapaCaja, mapaMandos, mapaLeyenda;
+    private MapaView mapaVista;
+    private Tiempo.MapaDatos mapaDatos;
+    private int mapaSitio = -1, mapaHora = 0, mapaPaso = 0, mapaBajando = -1;
+    private boolean mapaEnProb = false, mapaJugando = false;
+    private int ultimaPal = -1;
     private Pixel.Dibu gato, puntos, play, solD, lunaD;
     private Consejo consejo = new Consejo();
     private final List<View> celdas = new ArrayList<>();
@@ -64,7 +71,18 @@ public class Inicio extends Activity {
     private TextView ventanaT, ventanaB;
 
     private final Runnable late = new Runnable() {
-        @Override public void run() { latido++; gato.invalidate(); med[1].invalidate(); hilo.postDelayed(this, 600); }
+        @Override public void run() {
+            if (isDestroyed() || isFinishing()) return;
+            latido++;
+            gato.invalidate();
+            med[1].invalidate();
+            if (mapaDatos != null && mapaVista != null && !mapaDatos.caducado(System.currentTimeMillis()) && latido % 2 == 0) {
+                mapaPaso++;
+                if (mapaJugando) mapaHora = (mapaHora + 1) % Mapa.HORAS;
+                pintaMapa();
+            }
+            hilo.postDelayed(this, 600);
+        }
     };
     private final Runnable avanza = new Runnable() {
         @Override public void run() {
@@ -226,7 +244,12 @@ public class Inicio extends Activity {
         hilo.removeCallbacks(late);
         paisaje.anima(false);
     }
-    @Override protected void onDestroy() { super.onDestroy(); paisaje.cierra(); if (ventana != null) ventana.dismiss(); }
+    @Override protected void onDestroy() {
+        if (mapaVista != null) mapaVista.cierra();
+        if (paisaje != null) paisaje.cierra();
+        if (ventana != null) { ventana.dismiss(); ventana = null; }
+        super.onDestroy();
+    }
 
     private void actualiza(long caduca) {
         if (bajando == sitio) return;
@@ -442,7 +465,45 @@ public class Inicio extends Activity {
             fila.addView(c, p);
         }
         contenido.addView(medidas, mide(8));
-        conDatos = new View[]{tituloDia, tira, g, ts, semana, tc, cielo, tm, medidas, mandos};
+
+        TextView tmap = titulo(Idioma.t("Mapa de lluvia", "Rain map"));
+        contenido.addView(tmap, mide(28));
+        mapaCaja = tabla(LinearLayout.VERTICAL);
+        mapaVista = new MapaView(this);
+        mapaVista.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+        mp.gravity = Gravity.CENTER_HORIZONTAL;
+        mapaCaja.addView(mapaVista, mp);
+        mapaEstado = Pixel.texto(this, Idioma.t("Rejilla regional de unos 200 × 200 km con previsión de las próximas 12 horas.", "Regional grid around 200 × 200 km with the next 12 hours forecast."), 17, Pixel.SUAVE);
+        mapaCaja.addView(mapaEstado, mide(8));
+        mapaLeyenda = new LinearLayout(this);
+        mapaLeyenda.setGravity(Gravity.CENTER_VERTICAL);
+        mapaLeyenda.setVisibility(View.GONE);
+        mapaLeyenda.addView(muestraLeyenda(Escena.LLUEVE, Idioma.t("ligera", "light")));
+        mapaLeyenda.addView(muestraLeyenda(Escena.SOL, Idioma.t("moderada", "moderate")));
+        mapaLeyenda.addView(muestraLeyenda(Escena.ROJO, Idioma.t("fuerte", "heavy")));
+        mapaCaja.addView(mapaLeyenda, mide(8));
+        mapaMandos = new LinearLayout(this);
+        mapaMandos.setVisibility(View.GONE);
+        mapaPlay = Pixel.boton(this, Idioma.t("Pasar 12 h", "Play 12 h"), false, v -> {
+            mapaJugando = !mapaJugando;
+            mapaPlay.setText(mapaJugando ? Idioma.t("Pausa", "Pause") : Idioma.t("Pasar 12 h", "Play 12 h"));
+        });
+        mapaMandos.addView(mapaPlay, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams mmq = new LinearLayout.LayoutParams(0, -2, 1);
+        mmq.leftMargin = dp(8);
+        mapaModo = Pixel.boton(this, "mm", false, v -> {
+            mapaEnProb = !mapaEnProb;
+            mapaModo.setText(mapaEnProb ? "%" : "mm");
+            pintaMapa();
+        });
+        mapaMandos.addView(mapaModo, mmq);
+        mapaCaja.addView(mapaMandos, mide(10));
+        mapaCarga = Pixel.boton(this, Idioma.t("Cargar mapa de lluvia", "Load rain map"), false, v -> cargaMapa(true));
+        mapaCaja.addView(mapaCarga, mide(10));
+        contenido.addView(mapaCaja, mide(8));
+
+        conDatos = new View[]{tituloDia, tira, g, ts, semana, tc, cielo, tm, medidas, tmap, mapaCaja, mandos};
 
         estado = Pixel.texto(this, "", 17, Pixel.SUAVE);
         contenido.addView(estado, mide(28));
@@ -498,6 +559,15 @@ public class Inicio extends Activity {
             if (otroDia) { pintaTira(d, hoy); pintaSemana(d, hoy); }
             if (otroDia || h != horaPintada) { pintaHora(d, h, f, ahora); cambia = true; }
             pintaSol(d, minuto < 0 ? o.minuto(ahora) : minuto);
+            if (mapaSitio != sitio) {
+                mapaSitio = sitio;
+                mapaJugando = false;
+                mapaDatos = Tiempo.mapa(this, sitio);
+                mapaHora = mapaDatos != null ? Math.max(0, mapaDatos.horaActual(ahora)) : 0;
+                mapaCarga.setEnabled(mapaBajando != sitio);
+                if (mapaDatos != null && Tiempo.mapaCaducado(this, sitio)) cargaMapa(false);
+            }
+            pintaMapa();
             diaPintado = d; horaPintada = h;
             Calendar c = Calendar.getInstance();
             c.setTimeInMillis(o.bajado);
@@ -505,11 +575,13 @@ public class Inicio extends Activity {
         } else estado.setText(f.texto);
         if (cambia) {
             palPintada = Pixel.pal;
+            ultimaPal = Escena.paleta(f.estado);
             View r = (View) sc.getParent();
             r.getRootView().setBackgroundColor(Pixel.color(0));
             velo.setBackgroundColor(Pixel.color(0));
             Pixel.tinta(sc); Pixel.tinta(mandos);
             if (ventana != null) Pixel.tinta(ventana.getWindow().getDecorView());
+            pintaMapa();
         }
     }
 
@@ -627,6 +699,155 @@ public class Inicio extends Activity {
         medD[i].setText(hay ? d : Idioma.t("Sin datos para esta hora", "No data for this hour"));
         med[i].setVisibility(hay ? View.VISIBLE : View.INVISIBLE);
         if (hay) med[i].pon(f);
+    }
+
+    // ---------- mapa de lluvia ----------
+    private LinearLayout muestraLeyenda(int tono, String texto) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.addView(new Pixel.Dibu(this, w -> new Cuadro(4, 4).rect(0, 0, 4, 4, tono)));
+        TextView t = Pixel.texto(this, " " + texto, 15, Pixel.SUAVE);
+        l.addView(t);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        l.setLayoutParams(p);
+        return l;
+    }
+    private void cargaMapa(boolean forzar) {
+        if (mapaBajando == sitio || (!forzar && !Tiempo.mapaCaducado(this, sitio))) return;
+        int mio = mapaBajando = sitio;
+        mapaCarga.setEnabled(false);
+        mapaCarga.setText(Idioma.t("Bajando mapa…", "Loading map…"));
+        new Thread(() -> {
+            boolean ok = Tiempo.bajaMapa(getApplicationContext(), mio);
+            Tiempo.MapaDatos md = ok ? Tiempo.mapa(getApplicationContext(), mio) : null;
+            runOnUiThread(() -> {
+                if (mapaBajando == mio) mapaBajando = -1;
+                if (isDestroyed() || isFinishing()) return;
+                mapaCarga.setEnabled(mapaBajando != sitio);
+                if (sitio != mio) { pintaMapa(); return; }
+                if (md != null) {
+                    mapaDatos = md;
+                    mapaHora = Math.max(0, md.horaActual(System.currentTimeMillis()));
+                    pintaMapa();
+                } else {
+                    mapaCarga.setText(mapaDatos != null ? Idioma.t("Actualizar mapa", "Refresh map") : Idioma.t("Cargar mapa de lluvia", "Load rain map"));
+                    mapaEstado.setText(Idioma.t("No he podido bajar el mapa. Mira la conexión.", "Could not download the map. Check your connection."));
+                }
+            });
+        }).start();
+    }
+    private void pintaMapa() {
+        if (mapaVista == null) return;
+        long ahora = System.currentTimeMillis();
+        boolean hay = mapaDatos != null;
+        boolean viejo = hay && mapaDatos.caducado(ahora);
+        boolean mostrar = hay && !viejo;
+        mapaVista.setVisibility(mostrar ? View.VISIBLE : View.GONE);
+        mapaMandos.setVisibility(mostrar ? View.VISIBLE : View.GONE);
+        mapaLeyenda.setVisibility(mostrar ? View.VISIBLE : View.GONE);
+        if (mapaBajando != sitio) {
+            mapaCarga.setEnabled(true);
+            mapaCarga.setText(mostrar ? Idioma.t("Actualizar mapa", "Refresh map") : Idioma.t("Cargar mapa de lluvia", "Load rain map"));
+        }
+        if (!hay) return;
+        if (viejo) {
+            mapaJugando = false;
+            String fechaTx = Tiempo.fecha(mapaDatos.bajado, mapaDatos.zona, true) + " " + Tiempo.reloj(mapaDatos.bajado, mapaDatos.zona);
+            mapaEstado.setText(Idioma.t("El mapa guardado es del ", "The saved map is from ") + fechaTx + Idioma.t(" y ya ha pasado. Actualízalo cuando haya conexión.", " and has expired. Refresh it when you are online."));
+            return;
+        }
+        int h = Math.max(0, Math.min(Mapa.HORAS - 1, mapaHora));
+        int pIdx = ultimaPal >= 0 ? ultimaPal : 3;
+        boolean noche = pIdx == 0 || pIdx == 6;
+        int[] px = Mapa.pinta(MapaView.W, MapaView.H, mapaDatos.relieve, mapaDatos.mm[h], mapaDatos.prob[h],
+            mapaEnProb, Pixel.pal, Escena.rampas(pIdx), noche, mapaPaso);
+        mapaVista.pon(px);
+        long ms = mapaDatos.horas[h];
+        String horaTx = ms > 0 ? Tiempo.reloj(ms, mapaDatos.zona) : "+" + h + " h";
+        if (ms > 0 && ms - ahora > 12 * Tiempo.HORA) horaTx += " (" + Tiempo.fecha(ms, mapaDatos.zona, false) + ")";
+        float mx = Mapa.max(mapaEnProb ? mapaDatos.prob[h] : mapaDatos.mm[h]);
+        int centro = Mapa.PUNTOS / 2;
+        float aqui = mapaEnProb ? mapaDatos.prob[h][centro] : mapaDatos.mm[h][centro];
+        String aquiTx = Float.isNaN(aqui) ? Idioma.t("sin datos", "no data")
+            : mapaEnProb ? Math.round(aqui) + " %" : Tiempo.lluvia(aqui);
+        String mxTx = Float.isNaN(mx) ? Idioma.t("sin datos", "no data")
+            : mapaEnProb ? Math.round(mx) + " %" : Tiempo.lluvia(mx);
+        String edadTx = ahora - mapaDatos.bajado > 3 * Tiempo.HORA
+            ? Idioma.t(" · datos de hace ", " · data age: ") + ((ahora - mapaDatos.bajado) / Tiempo.HORA) + " h"
+            : "";
+        mapaEstado.setText(horaTx + " · " + Idioma.t("Aquí ", "Here ") + aquiTx + " · " + Idioma.t("Máx. en 100 km: ", "Max in 100 km: ") + mxTx
+            + (mapaDatos.relieve == null ? "" : Idioma.t(" · Relieve real", " · Real relief")) + edadTx);
+        mapaPlay.setText(mapaJugando ? Idioma.t("Pausa", "Pause") : Idioma.t("Pasar 12 h", "Play 12 h"));
+    }
+    /** Lienzo cuadrado 1:1 para el mapa de lluvia en pixel art (misma escala en ambos ejes). */
+    private final class MapaView extends View {
+        static final int W = 96, H = 96;
+        private final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+        private final android.graphics.Paint paint = new android.graphics.Paint();
+        private final android.graphics.Rect dst = new android.graphics.Rect();
+        private final int slop;
+        private float toqueX, toqueY;
+        private boolean arrastrando;
+        MapaView(android.content.Context c) {
+            super(c);
+            paint.setFilterBitmap(false);
+            slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
+            setContentDescription(Idioma.t("Mapa regional de lluvia para las próximas 12 horas. Toca o desliza en horizontal para cambiar de hora.", "Regional rain map for the next 12 hours. Tap or drag horizontally to change the hour."));
+        }
+        void pon(int[] px) { bmp.setPixels(px, 0, W, 0, 0, W, H); invalidate(); }
+        void cierra() { if (!bmp.isRecycled()) bmp.recycle(); }
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int ancho = MeasureSpec.getSize(wSpec);
+            int lado = Math.max(dp(120), Math.min(ancho, dp(300)));
+            setMeasuredDimension(lado, lado);
+        }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            if (bmp.isRecycled()) return;
+            dst.set(0, 0, getWidth(), getHeight());
+            c.drawBitmap(bmp, null, dst, paint);
+        }
+        private void eligeEn(float x) {
+            int nh = Math.max(0, Math.min(Mapa.HORAS - 1, (int) (x / getWidth() * Mapa.HORAS)));
+            if (nh != mapaHora) { mapaHora = nh; pintaMapa(); }
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (mapaDatos == null || getWidth() <= 0 || mapaDatos.caducado(System.currentTimeMillis())) return super.onTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    toqueX = e.getX(); toqueY = e.getY();
+                    arrastrando = false;
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    float dx = Math.abs(e.getX() - toqueX), dy = Math.abs(e.getY() - toqueY);
+                    if (!arrastrando) {
+                        if (dx > slop || dy > slop) {
+                            if (dx > dy * 1.15f) {
+                                arrastrando = true;
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                            } else {
+                                return false;
+                            }
+                        } else {
+                            return true;
+                        }
+                    }
+                    mapaJugando = false;
+                    eligeEn(e.getX());
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                    if (!arrastrando) { mapaJugando = false; eligeEn(e.getX()); performClick(); }
+                    arrastrando = false;
+                    return true;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                    arrastrando = false;
+                    return true;
+                default:
+                    return super.onTouchEvent(e);
+            }
+        }
+        @Override public boolean performClick() { return super.performClick(); }
     }
 
     // ---------- textos ----------

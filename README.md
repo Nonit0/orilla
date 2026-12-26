@@ -51,7 +51,7 @@ Al abrir la app, si hay versión nueva sale una ventana con un botón para actua
 
 Orilla no tiene servidor propio, cuentas, anuncios ni estadísticas. Los sitios y los ajustes se guardan solo en el móvil. Por internet sale esto, siempre por HTTPS:
 
-- A [Open-Meteo](https://open-meteo.com/en/terms): las coordenadas de cada sitio, redondeadas a dos decimales (alrededor de 1 km), para la previsión y el aire. La primera vez también las usa para la altura del terreno de alrededor y la lluvia del último año, y manda el nombre del sitio para saber cuánta gente vive allí. Al buscar una ciudad, manda lo que escribes. El nombre que le pongas tú a un sitio no sale del móvil.
+- A [Open-Meteo](https://open-meteo.com/en/terms): las coordenadas de cada sitio, redondeadas a dos decimales (alrededor de 1 km), para la previsión y el aire. La primera vez también las usa para la altura del terreno de alrededor y la lluvia del último año, y manda el nombre del sitio para saber cuánta gente vive allí. Al cargar o actualizar el mapa de lluvia, manda una rejilla de 49 puntos (7×7, unos 200 × 200 km alrededor del sitio, también redondeados a dos decimales) para la previsión de las próximas 12 horas y, la primera vez por sitio, para la altura del terreno. Al buscar una ciudad, manda lo que escribes. El nombre que le pongas tú a un sitio no sale del móvil.
 - Al servicio de mapas de Android (en la mayoría de móviles, el de Google): tu ubicación aproximada, solo si pulsas «Usar mi ubicación» o si ese sitio se mueve contigo, para saber cómo se llama el lugar.
 - A GitHub: la pregunta de si hay versión nueva y su descarga.
 

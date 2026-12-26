@@ -41,7 +41,7 @@ final class Tiempo {
         prefs(c, s).edit().putString("lugar", nombre)
             .putString("lat", dosCifras(lat))
             .putString("lon", dosCifras(lon))
-            .remove("apodo").remove("datos").remove("paraje").remove("aire").remove("bajado").remove("elegida").commit();
+            .remove("apodo").remove("datos").remove("paraje").remove("aire").remove("mapa").remove("mapaEn").remove("relieve").remove("bajado").remove("elegida").commit();
     }
 
     private static String dosCifras(double g) { return String.format(Locale.ROOT, "%.2f", g); }
@@ -252,6 +252,130 @@ final class Tiempo {
         double v = enSuUnidad(km);
         if (!millas) return v < 1 ? Math.round(v * 1000) + " m" : Math.round(v) + " km";
         return (v < 1 ? String.format(Locale.ROOT, "%.1f", v).replace(".", Idioma.t(",", ".")) : String.valueOf(Math.round(v))) + " mi";
+    }
+    static String lluvia(double mm) {
+        if (Double.isNaN(mm)) return "–";
+        if (millas) return String.format(Locale.ROOT, "%.2f", mm / 25.4).replace(".", Idioma.t(",", ".")) + " in";
+        String s = mm < 10 ? String.format(Locale.ROOT, "%.1f", mm) : String.valueOf(Math.round(mm));
+        return s.replace(".", Idioma.t(",", ".")) + " mm";
+    }
+
+    // ---------- mapa de lluvia (rejilla 7×7 de Open-Meteo) ----------
+    static final class MapaDatos {
+        final float[] relieve;
+        final float[][] mm;
+        final float[][] prob;
+        final long[] horas;
+        final long bajado;
+        final TimeZone zona;
+        MapaDatos(float[] r, float[][] m, float[][] p, long[] h, long b, TimeZone z) {
+            relieve = r; mm = m; prob = p; horas = h; bajado = b; zona = z;
+        }
+        /** Índice de la hora más cercana a ahora, o -1 si el mapa entero ya ha pasado. */
+        int horaActual(long ahora) {
+            int ultimo = -1;
+            for (int h = 0; h < horas.length; h++) if (horas[h] > 0) ultimo = h;
+            if (ultimo < 0 || ahora >= horas[ultimo] + HORA) return -1;
+            int mejor = 0;
+            for (int h = 0; h <= ultimo; h++) {
+                if (horas[h] > 0 && horas[h] <= ahora) mejor = h;
+            }
+            return mejor;
+        }
+        /** True si la última hora cubierta por el mapa ya ha pasado. */
+        boolean caducado(long ahora) { return horaActual(ahora) < 0; }
+    }
+    static boolean mapaCaducado(Context c, int s) {
+        SharedPreferences p = prefs(c, s);
+        long edad = System.currentTimeMillis() - p.getLong("mapaEn", 0);
+        return !p.contains("mapa") || edad < 0 || edad > 20 * MINUTO;
+    }
+    /** Baja la rejilla de lluvia (12 h, 7×7 puntos) y el relieve (una vez por sitio). Solo usa Open-Meteo por HTTPS. */
+    static boolean bajaMapa(Context c, int s) {
+        SharedPreferences p = prefs(c, s);
+        String latS = p.getString("lat", "40.42"), lonS = p.getString("lon", "-3.70");
+        double la, lo;
+        try { la = Double.parseDouble(latS); lo = Double.parseDouble(lonS); } catch (NumberFormatException e) { return false; }
+        double dLat = Mapa.RADIO_KM / 111.2 / ((Mapa.N - 1) / 2.0);
+        double dLon = dLat / Math.max(.2, Math.cos(Math.toRadians(la)));
+        StringBuilder las = new StringBuilder(), los = new StringBuilder();
+        int mitad = Mapa.N / 2;
+        for (int y = 0; y < Mapa.N; y++) for (int x = 0; x < Mapa.N; x++) {
+            double pla = Math.max(-90, Math.min(90, la + (mitad - y) * dLat));
+            double plo = lo + (x - mitad) * dLon;
+            if (plo > 180) plo -= 360; else if (plo < -180) plo += 360;
+            if (las.length() > 0) { las.append(','); los.append(','); }
+            las.append(String.format(Locale.ROOT, "%.2f", pla));
+            los.append(String.format(Locale.ROOT, "%.2f", plo));
+        }
+        try {
+            String t = baja("https://api.open-meteo.com/v1/forecast?latitude=" + las + "&longitude=" + los
+                + "&hourly=precipitation,precipitation_probability&forecast_hours=" + Mapa.HORAS + "&timeformat=unixtime");
+            JSONArray arr = new JSONArray(t);
+            if (arr.length() != Mapa.PUNTOS) return false;
+            String rel = p.getString("relieve", null);
+            if (rel == null) {
+                try {
+                    String r = baja("https://api.open-meteo.com/v1/elevation?latitude=" + las + "&longitude=" + los);
+                    if (new JSONObject(r).getJSONArray("elevation").length() == Mapa.PUNTOS) rel = r;
+                } catch (IOException | JSONException e) { /* el mapa funciona sin relieve */ }
+            }
+            if (!latS.equals(p.getString("lat", "40.42")) || !lonS.equals(p.getString("lon", "-3.70"))) return false;
+            SharedPreferences.Editor e = p.edit().putString("mapa", t).putLong("mapaEn", System.currentTimeMillis());
+            if (rel != null) e.putString("relieve", rel);
+            e.commit();
+            return true;
+        } catch (IOException | JSONException e) {
+            return false;
+        }
+    }
+    static MapaDatos mapa(Context c, int s) {
+        SharedPreferences p = prefs(c, s);
+        String raw = p.getString("mapa", null);
+        if (raw == null) return null;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            if (arr.length() != Mapa.PUNTOS) return null;
+            float[][] mm = new float[Mapa.HORAS][Mapa.PUNTOS];
+            float[][] prob = new float[Mapa.HORAS][Mapa.PUNTOS];
+            long[] horas = new long[Mapa.HORAS];
+            JSONArray th = arr.getJSONObject(0).getJSONObject("hourly").getJSONArray("time");
+            int nh = Math.min(Mapa.HORAS, th.length());
+            for (int h = 0; h < nh; h++) horas[h] = th.optLong(h) * 1000L;
+            for (int i = 0; i < Mapa.PUNTOS; i++) {
+                JSONObject ho = arr.getJSONObject(i).getJSONObject("hourly");
+                JSONArray am = ho.optJSONArray("precipitation"), ap = ho.optJSONArray("precipitation_probability");
+                for (int h = 0; h < Mapa.HORAS; h++) {
+                    if (h >= nh) { mm[h][i] = Float.NaN; prob[h][i] = Float.NaN; continue; }
+                    double vm = am == null || am.isNull(h) ? Double.NaN : am.optDouble(h, Double.NaN);
+                    double vp = ap == null || ap.isNull(h) ? Double.NaN : ap.optDouble(h, Double.NaN);
+                    mm[h][i] = Double.isNaN(vm) ? Float.NaN : (float) vm;
+                    prob[h][i] = Double.isNaN(vp) ? Float.NaN : (float) vp;
+                }
+            }
+            float[] rel = null;
+            String rawR = p.getString("relieve", null);
+            if (rawR != null) {
+                try {
+                    JSONArray ea = new JSONObject(rawR).getJSONArray("elevation");
+                    if (ea.length() == Mapa.PUNTOS) {
+                        rel = new float[Mapa.PUNTOS];
+                        for (int i = 0; i < Mapa.PUNTOS; i++) {
+                            double a = ea.isNull(i) ? Double.NaN : ea.optDouble(i, Double.NaN);
+                            rel[i] = Double.isNaN(a) ? Float.NaN : (float) a;
+                        }
+                    }
+                } catch (JSONException e) { /* sin relieve */ }
+            }
+            TimeZone z = TimeZone.getDefault();
+            String rawD = p.getString("datos", null);
+            if (rawD != null) {
+                try { z = TimeZone.getTimeZone(new JSONObject(rawD).getString("timezone")); } catch (JSONException e) { /* zona local */ }
+            }
+            return new MapaDatos(rel, mm, prob, horas, p.getLong("mapaEn", 0), z);
+        } catch (JSONException | RuntimeException e) {
+            return null;
+        }
     }
 
     // Y con las horas: todas las que se enseñan salen de aquí
