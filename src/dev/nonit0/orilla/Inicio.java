@@ -64,7 +64,7 @@ public class Inicio extends Activity {
     private TextView ventanaT, ventanaB;
 
     private final Runnable late = new Runnable() {
-        @Override public void run() { latido++; gato.invalidate(); med[1].invalidate(); hilo.postDelayed(this, 600); }
+        @Override public void run() { if (isDestroyed() || isFinishing()) return; latido++; gato.invalidate(); med[1].invalidate(); hilo.postDelayed(this, 600); }
     };
     private final Runnable avanza = new Runnable() {
         @Override public void run() {
@@ -154,11 +154,14 @@ public class Inicio extends Activity {
         new Thread(() -> {
             if (!Sitio.sigueme(getApplicationContext())) return;
             int s = Sitio.aqui(this);
-            runOnUiThread(() -> { if (visible && sitio == s) { o = null; dia = minuto = -1; diaPintado = -9; bajando = -1; pinta(); actualiza(0); } });
+            runOnUiThread(() -> { if (visible && !isDestroyed() && !isFinishing() && sitio == s) { o = null; dia = minuto = -1; diaPintado = -9; bajando = -1; pinta(); actualiza(0); } });
         }).start();
-        Version.oyente = this::pintaNueva;
+        Version.oyente = () -> runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaNueva(); });
         pintaNueva();
-        if (Version.tocaMirar(this)) new Thread(() -> { Version.mira(getApplicationContext()); runOnUiThread(this::pintaNueva); }).start();
+        if (Version.tocaMirar(this)) new Thread(() -> {
+            Version.mira(getApplicationContext());
+            runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaNueva(); });
+        }).start();
     }
     @Override protected void onStart() { super.onStart(); Version.delante++; }
     @Override protected void onStop() { super.onStop(); Version.delante--; if (!vuelve && !isChangingConfigurations()) deWidget = 0; }
@@ -212,7 +215,7 @@ public class Inicio extends Activity {
         Version.error = "";
         new Thread(() -> {
             try { Version.instala(getApplicationContext(), true); }
-            catch (java.io.IOException e) { runOnUiThread(() -> { Version.error = Version.motivo(e); pintaNueva(); }); }
+            catch (java.io.IOException e) { runOnUiThread(() -> { if (isDestroyed() || isFinishing()) return; Version.error = Version.motivo(e); pintaNueva(); }); }
         }).start();
     }
     @Override protected void onPause() {
@@ -226,7 +229,12 @@ public class Inicio extends Activity {
         hilo.removeCallbacks(late);
         paisaje.anima(false);
     }
-    @Override protected void onDestroy() { super.onDestroy(); paisaje.cierra(); if (ventana != null) ventana.dismiss(); }
+    @Override protected void onDestroy() {
+        hilo.removeCallbacksAndMessages(null);
+        if (paisaje != null) paisaje.cierra();
+        if (ventana != null) { ventana.dismiss(); ventana = null; }
+        super.onDestroy();
+    }
 
     private void actualiza(long caduca) {
         if (bajando == sitio) return;
@@ -237,7 +245,7 @@ public class Inicio extends Activity {
             Tiempo.Datos n = Tiempo.datos(this, mio);
             runOnUiThread(() -> {
                 if (bajando == mio) bajando = -1;
-                if (sitio != mio) return;
+                if (isDestroyed() || isFinishing() || sitio != mio) return;
                 o = n; diaPintado = -9;
                 actualizar.setText(Idioma.t("Actualizar", "Update"));
                 pinta();
@@ -279,6 +287,7 @@ public class Inicio extends Activity {
             @Override public void elige(int m) { para(); minuto = m; pinta(); }
             @Override public void otro(int paso) { cambia(paso); }
             @Override public void agrega() { anade(); }
+            @Override public void reintenta() { actualiza(0); }
         });
         f.addView(paisaje, new FrameLayout.LayoutParams(-1, -1));
         // El nombre de la ciudad lo escribe el paisaje; encima va su zona de toque
