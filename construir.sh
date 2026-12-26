@@ -13,7 +13,7 @@ elif [ ! -s clave.jks ] || [ ! -s clave.pass ]; then
 fi
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"; BT="$SDK/build-tools/36.1.0"; JAR="$SDK/platforms/android-35/android.jar"
 rm -rf build; mkdir -p build/{pc,gen,clases,dex}
-javac -d build/pc src/dev/nonit0/orilla/{Escena,Paraje,Cuadro,Dibujo,Astro,Idioma}.java prueba/*.java
+javac -d build/pc src/dev/nonit0/orilla/{Escena,Paraje,Cuadro,Dibujo,Astro,Idioma,Mapa}.java prueba/*.java
 java -Djava.awt.headless=true -cp build/pc Dibujos res/drawable
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml --java build/gen build/res.zip
