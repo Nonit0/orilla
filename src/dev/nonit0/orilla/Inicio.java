@@ -53,8 +53,8 @@ public class Inicio extends Activity {
     private Consejo consejo = new Consejo();
     private final List<View> celdas = new ArrayList<>();
     private final List<View> filas = new ArrayList<>();
-    private final TextView[] medT = new TextView[6], medD = new TextView[6];
-    private final Pixel.Dibu[] med = new Pixel.Dibu[6];
+    private final TextView[] medT = new TextView[8], medD = new TextView[8];
+    private final Pixel.Dibu[] med = new Pixel.Dibu[8];
     private View[] conDatos;
     private LinearLayout nueva, mas, aviso;
     private Pixel.Dibu avisoD;
@@ -64,7 +64,7 @@ public class Inicio extends Activity {
     private TextView ventanaT, ventanaB;
 
     private final Runnable late = new Runnable() {
-        @Override public void run() { latido++; gato.invalidate(); med[1].invalidate(); hilo.postDelayed(this, 600); }
+        @Override public void run() { latido++; gato.invalidate(); med[1].invalidate(); med[6].invalidate(); hilo.postDelayed(this, 600); }
     };
     private final Runnable avanza = new Runnable() {
         @Override public void run() {
@@ -426,7 +426,7 @@ public class Inicio extends Activity {
         LinearLayout medidas = new LinearLayout(this);
         medidas.setOrientation(LinearLayout.VERTICAL);
         LinearLayout fila = null;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 8; i++) {
             if (i % 2 == 0) {
                 fila = new LinearLayout(this);
                 medidas.addView(fila, mide(i == 0 ? 0 : 8));
@@ -608,6 +608,7 @@ public class Inicio extends Activity {
         int i = o.pos(d, h);
         double uv = o.v("uv_index", i), hum = o.v("relative_humidity_2m", i), roc = o.v("dew_point_2m", i), vi = o.v("wind_speed_10m", i),
             ra = o.v("wind_gusts_10m", i), di = o.v("wind_direction_10m", i), pr = o.v("pressure_msl", i), pa = o.v("pressure_msl", i - 3), km = o.v("visibility", i) / 1000,
+            mm = o.v("precipitation", i), prob = o.v("precipitation_probability", i), mmDia = o.dv("precipitation_sum", d), nubes = o.v("cloud_cover", i),
             aqi = o.aire("european_aqi", momento), p25 = o.aire("pm2_5", momento), p10 = o.aire("pm10", momento);
         medida(0, vi, Idioma.t("Viento ", "Wind ") + Tiempo.viento(vi), rumbo(di) + Idioma.t(". Rachas de ", ". Gusts of ") + Tiempo.racha(ra), w -> Dibujo.brujula((float) di + 180));
         medida(1, hum, Idioma.t("Humedad ", "Humidity ") + Math.round(hum) + " %", Idioma.t("Rocío a ", "Dew point ") + grados(roc), w -> Dibujo.tarro((float) hum / 100, latido));
@@ -620,10 +621,19 @@ public class Inicio extends Activity {
         double dif = pr - pa;
         medida(4, pr, Math.round(pr) + " hPa", Double.isNaN(dif) || Math.abs(dif) < 1 ? Idioma.t("Presión estable", "Pressure steady") : dif > 0 ? Idioma.t("Presión subiendo", "Pressure rising") : Idioma.t("Presión bajando", "Pressure falling"), w -> Dibujo.barometro((float) (pr - 980) / 65));
         medida(5, km, Idioma.t("Se ve a ", "Visible to ") + Tiempo.distancia(km), km >= 20 ? Idioma.t("Hasta la sierra", "All the way to the hills") : km >= 8 ? Idioma.t("Algo de bruma", "A bit of haze") : km >= 2 ? Idioma.t("Poca visibilidad", "Poor visibility") : Idioma.t("Niebla cerrada", "Thick fog"), w -> Dibujo.sierras(km));
+        double mmVal = Double.isNaN(mm) ? 0 : mm, probVal = Double.isNaN(prob) ? 0 : prob;
+        medida(6, Double.isNaN(mm) && Double.isNaN(prob) ? Double.NaN : mmVal,
+            Idioma.t("Lluvia ", "Rain ") + Tiempo.lluvia(mmVal),
+            Math.round(probVal) + " %" + (!Double.isNaN(mmDia) ? Idioma.t(" · Día: ", " · Day: ") + Tiempo.lluvia(mmDia) : ""),
+            w -> Dibujo.pluviometro(mmVal, probVal, latido));
+        medida(7, nubes,
+            Idioma.t("Nubes ", "Clouds ") + Math.round(nubes) + " %",
+            nubes < 15 ? Idioma.t("Cielo despejado", "Clear sky") : nubes < 50 ? Idioma.t("Algunas nubes", "A few clouds") : nubes < 85 ? Idioma.t("Bastante nublado", "Mostly cloudy") : Idioma.t("Cielo cubierto", "Overcast sky"),
+            w -> Dibujo.nubosidad(nubes));
     }
     private void medida(int i, double v, String t, String d, Pixel.Fuente f) {
         boolean hay = !Double.isNaN(v);
-        medT[i].setText(hay ? t : new String[]{Idioma.t("Viento", "Wind"), Idioma.t("Humedad", "Humidity"), "UV", Idioma.t("Aire", "Air"), Idioma.t("Presión", "Pressure"), Idioma.t("Visibilidad", "Visibility")}[i]);
+        medT[i].setText(hay ? t : new String[]{Idioma.t("Viento", "Wind"), Idioma.t("Humedad", "Humidity"), "UV", Idioma.t("Aire", "Air"), Idioma.t("Presión", "Pressure"), Idioma.t("Visibilidad", "Visibility"), Idioma.t("Lluvia", "Rain"), Idioma.t("Nubes", "Clouds")}[i]);
         medD[i].setText(hay ? d : Idioma.t("Sin datos para esta hora", "No data for this hour"));
         med[i].setVisibility(hay ? View.VISIBLE : View.INVISIBLE);
         if (hay) med[i].pon(f);

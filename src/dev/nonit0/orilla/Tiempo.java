@@ -18,7 +18,7 @@ import org.json.JSONObject;
 final class Tiempo {
     static final long MINUTO = 60_000L, HORA = 60 * MINUTO;
     /** Sube cuando la descarga trae campos nuevos, para no usar datos viejos incompletos. */
-    static final int ESQUEMA = 3;
+    static final int ESQUEMA = 4;
 
     static boolean caducado(Context c, int s, long caduca) {
         long edad = System.currentTimeMillis() - prefs(c, s).getLong("bajado", 0);
@@ -77,8 +77,8 @@ final class Tiempo {
         try {
             String t = baja("https://api.open-meteo.com/v1/forecast?" + donde
                 + "&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,"
-                + "dew_point_2m,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,uv_index"
-                + "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"
+                + "dew_point_2m,precipitation_probability,precipitation,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,uv_index"
+                + "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,precipitation_sum"
                 + "&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=8");
             new JSONObject(t).getJSONObject("hourly").getJSONArray("temperature_2m").getDouble(0);
             String aire = null;
@@ -252,6 +252,12 @@ final class Tiempo {
         double v = enSuUnidad(km);
         if (!millas) return v < 1 ? Math.round(v * 1000) + " m" : Math.round(v) + " km";
         return (v < 1 ? String.format(Locale.ROOT, "%.1f", v).replace(".", Idioma.t(",", ".")) : String.valueOf(Math.round(v))) + " mi";
+    }
+    static String lluvia(double mm) {
+        if (Double.isNaN(mm)) return "–";
+        if (millas) return String.format(Locale.ROOT, "%.2f", mm / 25.4).replace(".", Idioma.t(",", ".")) + " in";
+        String s = mm < 10 ? String.format(Locale.ROOT, "%.1f", mm) : String.valueOf(Math.round(mm));
+        return s.replace(".", Idioma.t(",", ".")) + " mm";
     }
 
     // Y con las horas: todas las que se enseñan salen de aquí

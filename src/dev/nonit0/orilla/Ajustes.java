@@ -53,7 +53,7 @@ public class Ajustes extends Activity {
     private final ExecutorService taller = Executors.newSingleThreadExecutor();
     private View[] paraBuscar;
     private ScrollView fondo;
-    private TextView aviso, versionT, solaB, miraB;
+    private TextView aviso, versionT, buscaAutoB, solaB, miraB;
     private int widgetId;
     private final Handler hilo = new Handler(Looper.getMainLooper());
     private int paso = 0;
@@ -146,8 +146,10 @@ public class Ajustes extends Activity {
         versionT = Pixel.texto(this, "", 18, Pixel.SUAVE);
         versionT.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         l.addView(versionT, medida(10));
+        buscaAutoB = Pixel.boton(this, "", false, v -> cambiaBuscaAuto());
+        l.addView(buscaAutoB, medida(14));
         solaB = Pixel.boton(this, "", false, v -> cambiaSola());
-        if (Version.puedeSola()) l.addView(solaB, medida(14));
+        if (Version.puedeSola()) l.addView(solaB, medida(8));
         miraB = Pixel.boton(this, "", false, v -> version());
         l.addView(miraB, medida(8));
         if (getIntent().getBooleanExtra("buscar", false)) {
@@ -180,16 +182,25 @@ public class Ajustes extends Activity {
 
     // ---------- versiones ----------
     private void pintaVersion(String nota) {
+        boolean auto = Version.buscaAuto(this);
         String v = Version.nueva(this), t = Idioma.t("Tienes la ", "You have ") + Version.mia(this) + (v == null ? "." : Idioma.t(" y ya está la ", " and there is a new one, ") + v + ".");
         boolean quiere = Version.quiereSola(this), sola = Version.sola(this);
-        if (sola) t += Idioma.t(" Orilla mira una vez al día si hay otra y la instala sola cuando no la estás usando.", " Orilla checks once a day and installs new ones by itself while you are not using it.");
+        if (!auto) t += Idioma.t(" La búsqueda automática está apagada.", " Automatic update checks are off.");
+        else if (sola) t += Idioma.t(" Orilla mira una vez al día si hay otra y la instala sola cuando no la estás usando.", " Orilla checks once a day and installs new ones by itself while you are not using it.");
         else if (quiere) t += Idioma.t(" Para que se instale sola, falta que dejes a Orilla instalar apps.", " To install them by itself, Orilla still needs permission to install apps.");
         else if (Version.puedeSola()) t += Idioma.t(" Orilla puede instalar las nuevas sola. Android te pedirá una vez que la dejes instalar apps.", " Orilla can install new ones by itself. Android will ask you once to let it install apps.");
         if (!Version.error.isEmpty()) nota = Version.error;
         versionT.setText(nota.isEmpty() ? t : t + "\n" + nota);
+        buscaAutoB.setText(auto ? Idioma.t("Buscar al abrir: sí", "Check on open: on") : Idioma.t("Buscar al abrir: no", "Check on open: off"));
+        solaB.setVisibility(auto && Version.puedeSola() ? View.VISIBLE : View.GONE);
         solaB.setText(sola ? Idioma.t("Dejar de instalarlas solas", "Stop installing them automatically") : quiere ? Idioma.t("Dar el permiso", "Give permission") : Idioma.t("Instalarlas solas", "Install them automatically"));
         miraB.setText(v == null ? Idioma.t("Buscar versión nueva", "Check for a new version") : Idioma.t("Instalar la ", "Install ") + v);
         miraB.setEnabled(true);
+    }
+    private void cambiaBuscaAuto() {
+        Version.ponBuscaAuto(this, !Version.buscaAuto(this));
+        Tarea.programaVersion(this);
+        pintaVersion("");
     }
     private void cambiaSola() {
         boolean quiere = !Version.sola(this);
@@ -225,7 +236,8 @@ public class Ajustes extends Activity {
         int s = Pixel.s, an = getResources().getDisplayMetrics().widthPixels - dp(32), al = 74 * s;
         cuadros.removeAllViews();
         vistas.clear();
-        for (int sitio : sitios) {
+        for (int idx = 0; idx < sitios.size(); idx++) {
+            int sitio = sitios.get(idx);
             FrameLayout f = new FrameLayout(this);
             ImageView v = new ImageView(this);
             v.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -236,6 +248,7 @@ public class Ajustes extends Activity {
                 LinearLayout b = new LinearLayout(this);
                 if (sitios.size() > 1) chico(b, Idioma.t("Quitar", "Remove"), sitio, () -> quita(sitio));
                 chico(b, Idioma.t("Renombrar", "Rename"), sitio, () -> renombra(sitio));
+                if (idx > 0) chico(b, Idioma.t("Primero", "First"), sitio, () -> primero(sitio));
                 FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
                 p.leftMargin = p.bottomMargin = dp(10);
                 f.addView(b, p);
@@ -385,6 +398,11 @@ public class Ajustes extends Activity {
             new Thread(() -> Widget.pintaTodos(c)).start();
         }
         finish();
+    }
+    private void primero(int sitio) {
+        Sitio.primero(this, sitio);
+        monta();
+        aviso.setText(Tiempo.lugar(this, sitio) + Idioma.t(" ahora va primero.", " is now first."));
     }
     private void quita(int sitio) {
         String n = Tiempo.lugar(this, sitio);
