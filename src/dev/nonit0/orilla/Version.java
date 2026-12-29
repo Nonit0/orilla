@@ -112,13 +112,14 @@ public class Version extends BroadcastReceiver {
         try {
             baja(REPO + "/download/v" + v + "/orilla.apk", f);
             PackageManager pm = c.getPackageManager();
-            PackageInfo i = pm.getPackageArchiveInfo(f.getPath(), PackageManager.GET_SIGNATURES);
+            int flagFirma = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo i = pm.getPackageArchiveInfo(f.getPath(), flagFirma);
             try {
-                PackageInfo esta = pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNATURES);
+                PackageInfo esta = pm.getPackageInfo(c.getPackageName(), flagFirma);
                 if (i == null || !c.getPackageName().equals(i.packageName) || i.versionCode <= esta.versionCode)
                     throw new IOException("el archivo no es una versión más nueva");
                 // Android lo vuelve a mirar al instalar; aquí es para avisar bien. Si no se puede leer, decide él
-                if (i.signatures != null && i.signatures.length > 0 && !Arrays.equals(i.signatures, esta.signatures)) throw new IOException(OTRA_FIRMA);
+                if (!mismaFirma(i, esta)) throw new IOException(OTRA_FIRMA);
             } catch (PackageManager.NameNotFoundException e) { throw new IOException(e); }
 
             PackageInstaller pi = pm.getPackageInstaller();
@@ -145,6 +146,18 @@ public class Version extends BroadcastReceiver {
             f.delete();
             if (!entregada) instalando = false;
         }
+    }
+
+    /** Comprueba si el APK descargado tiene la misma firma (usa SigningInfo en Android 9+). */
+    @SuppressWarnings("deprecation")
+    private static boolean mismaFirma(PackageInfo nuevo, PackageInfo actual) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            if (nuevo.signingInfo == null || actual.signingInfo == null) return true;
+            android.content.pm.Signature[] a = nuevo.signingInfo.getApkContentsSigners();
+            android.content.pm.Signature[] b = actual.signingInfo.getApkContentsSigners();
+            return a == null || b == null || a.length == 0 || b.length == 0 || Arrays.equals(a, b);
+        }
+        return nuevo.signatures == null || nuevo.signatures.length == 0 || Arrays.equals(nuevo.signatures, actual.signatures);
     }
 
     /** Qué decir cuando no se ha podido bajar o no vale lo bajado. */
