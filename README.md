@@ -41,7 +41,7 @@ Puedes guardar hasta ocho sitios. En la app se pasa de uno a otro deslizando el 
 
 Si en las próximas doce horas viene tormenta, nieve, lluvia o viento fuerte, o si el aire está mal, la app lo dice encima del día por horas. Con «Compartir el tiempo» se manda en texto a la app que elijas.
 
-Las tarjetas de lluvia y de nubes enseñan lo que toca a la hora que mires: sol hasta el 33 % de nubes, medio nublado hasta el 66 % y nublado desde ahí. Más abajo, el mapa de lluvia saca los 200 × 200 km de alrededor en las próximas doce horas, en milímetros o en probabilidad; se baja al pulsar su botón.
+Las tarjetas de lluvia y de nubes enseñan lo que toca a la hora que mires: sol hasta el 33 % de nubes, medio nublado hasta el 66 % y nublado desde ahí. Más abajo, el **Radar** convierte la cartografía real (costas, vías, fronteras y ciudades) y el radar Doppler (`-2 h` + previsión `+12 h`) a estilo **pixel art** con la paleta viva del cielo, a escala regional cómoda (~25 km), distinguiendo lluvia, nieve, hielo y precipitación mixta, con pantalla completa interactiva (pan, zoom con pellizco e inspección por toque).
 
 La app y el widget salen en el idioma del móvil: castellano o, con cualquier otro, inglés. Con el móvil en catalán, gallego, euskera o asturiano salen en castellano.
 
@@ -53,7 +53,9 @@ Al abrir la app, si hay versión nueva sale una ventana con un botón para actua
 
 Orilla no tiene servidor propio, cuentas, anuncios ni estadísticas. Los sitios y los ajustes se guardan solo en el móvil. Por internet sale esto, siempre por HTTPS:
 
-- A [Open-Meteo](https://open-meteo.com/en/terms): las coordenadas de cada sitio, redondeadas a dos decimales (alrededor de 1 km), para la previsión y el aire. La primera vez también las usa para la altura del terreno de alrededor y la lluvia del último año, y manda el nombre del sitio para saber cuánta gente vive allí. Al cargar o actualizar el mapa de lluvia, manda una rejilla de 49 puntos (7×7, unos 200 × 200 km alrededor del sitio, también redondeados a dos decimales) para la previsión de las próximas 12 horas y, la primera vez por sitio, para la altura del terreno. Al buscar una ciudad, manda lo que escribes. El nombre que le pongas tú a un sitio no sale del móvil.
+- A [Open-Meteo](https://open-meteo.com/en/terms) (por defecto): las coordenadas de cada sitio, redondeadas a dos decimales (alrededor de 1 km), para la previsión (incluida lluvia cada 15 min) y la calidad del aire (cacheada cada 2 h para ahorrar batería). Si el sitio es de costa y está activado, consulta también Open-Meteo Marine bajo demanda (caché 3 h). Al cargar el mapa de lluvia, manda una rejilla de 49 puntos (7×7) para lluvia, viento y relieve.
+- A [MET Norway (Yr.no)](https://api.met.no/doc/TermsOfService) *(solo si lo eliges en Ajustes en lugar de Open-Meteo)*: las coordenadas redondeadas para la previsión, aprovechando caché HTTP 304 (`If-Modified-Since`). Nunca se consultan ambos proveedores a la vez.
+- A [Esri](https://www.esri.com/) y [RainViewer](https://www.rainviewer.com/api.html) *(solo al mirar el Radar, nunca en segundo plano; desactivable en Ajustes)*: teselas cartográficas oscuras (`server.arcgisonline.com`, sin clave) y radar Doppler real de las últimas 2 horas para mostrar lluvia, nieve, hielo y precipitación mixta.
 - Al servicio de mapas de Android (en la mayoría de móviles, el de Google): tu ubicación aproximada, solo si pulsas «Usar mi ubicación» o si ese sitio se mueve contigo, para saber cómo se llama el lugar.
 - A GitHub: la pregunta de si hay versión nueva y su descarga.
 
@@ -63,7 +65,7 @@ Como en cualquier conexión, esos servicios ven la dirección IP del móvil.
 
 - `./construir.sh` genera `build/orilla.apk` (sin Gradle; usa el SDK de `~/Android/Sdk`). Si no hay clave de firma, se para; `./construir.sh --clave-nueva` crea una para tus propias compilaciones, que no podrán actualizar la Orilla publicada.
 - `Escena.java` dibuja el lago y lo común a todos, y `Paraje.java` los otros cuatro paisajes, en Java puro. `java -cp build/pc Parajes build/parajes.png` los saca todos. `java -cp build/pc Vista build/vista.png` saca una hoja con todos los cielos, sin emulador.
-- `Tiempo.java` baja y lee los datos; `Tarea.java` actualiza cada media hora; `Toque.java` responde a los toques; `Version.java` busca e instala versiones nuevas.
+- `Tiempo.java` baja y lee los datos; `Tarea.java` actualiza cada 45 min cuando hay red y batería suficiente; `Toque.java` responde a los toques; `Version.java` busca e instala versiones nuevas.
 - Para publicar: subir `versionCode` y `versionName`, y crear un release `vX.Y` con el archivo `orilla.apk`. La app lee el número de la etiqueta.
 - `clave.jks` y `clave.pass` no van al repo. Sin ellas no se puede actualizar la app instalada: hay que guardarlas.
 

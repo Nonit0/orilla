@@ -36,6 +36,27 @@ public final class Astro {
         }
         return r;
     }
+    /** Altura aproximada del sol sobre el horizonte en grados. */
+    static double alturaSol(long ms, double lat, double lon) {
+        double d = dias(ms), l = lonSol(d), e = 23.4397;
+        double ra = Math.toDegrees(Math.atan2(sen(l) * cos(e), cos(l)));
+        double dec = Math.toDegrees(Math.asin(sen(e) * sen(l)));
+        double h = 280.16 + 360.9856235 * d + lon - ra;
+        return Math.toDegrees(Math.asin(sen(lat) * sen(dec) + cos(lat) * cos(dec) * cos(h)));
+    }
+    /** {amanecer, atardecer} entre dos instantes; 0 si ese día no lo hay. */
+    public static long[] sol(long desde, long hasta, double lat, double lon) {
+        long[] r = new long[2];
+        long paso = 300_000;
+        double antes = alturaSol(desde, lat, lon) + .833;
+        for (long t = desde + paso; t <= hasta; t += paso) {
+            double a = alturaSol(t, lat, lon) + .833;
+            int i = antes < 0 && a >= 0 ? 0 : antes >= 0 && a < 0 ? 1 : -1;
+            if (i >= 0 && r[i] == 0) r[i] = t - paso + (long) (paso * antes / (antes - a));
+            antes = a;
+        }
+        return r;
+    }
     public static String nombre(float f) {
         String[] n = {Idioma.t("Luna nueva", "New moon"), Idioma.t("Luna creciente", "Waxing crescent"), Idioma.t("Cuarto creciente", "First quarter"), Idioma.t("Gibosa creciente", "Waxing gibbous"), Idioma.t("Luna llena", "Full moon"), Idioma.t("Gibosa menguante", "Waning gibbous"), Idioma.t("Cuarto menguante", "Last quarter"), Idioma.t("Luna menguante", "Waning crescent")};
         // Las cuatro fases principales duran día y medio a cada lado

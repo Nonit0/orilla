@@ -44,10 +44,10 @@ import org.json.JSONObject;
 /** Sitios, widget y versión. También es la pantalla de configuración del widget. */
 public class Ajustes extends Activity {
     private EditText busca;
-    private LinearLayout lista, cuadros, paisajes, botones, unidades, distancias, reloj;
+    private LinearLayout lista, cuadros, paisajes, botones, unidades, distancias, reloj, fuentes;
     /** Tamaño elegido para el widget nuevo: posición en Widget.TAMANOS. */
     private int tamano = 2;
-    private TextView titulo, otro, paisajeT, paisajeD, widgetT;
+    private TextView titulo, otro, paisajeT, paisajeD, widgetT, fuenteD, radarB, radarD, marB, marD;
     /** Lo que se ve en cada sitio de la lista, con sus fotogramas. */
     private final Map<ImageView, Bitmap[]> vistas = new LinkedHashMap<>();
     private final ExecutorService taller = Executors.newSingleThreadExecutor();
@@ -140,6 +140,25 @@ public class Ajustes extends Activity {
             reloj = new LinearLayout(this);
             l.addView(reloj, medida(8));
             montaUnidades();
+
+            // Selector de APIs con explicación súper breve y clara (nunca duplica consumo en segundo plano!)
+            l.addView(Pixel.texto(this, Idioma.t("Fuentes de datos", "Data sources"), 24, Pixel.CLARO), medida(32));
+            l.addView(Pixel.texto(this, Idioma.t("Elige un proveedor principal (nunca se llaman dos a la vez) y extras que solo cargan cuando los miras.", "Pick one main provider (never called at the same time) and on-demand extras that use zero background battery."), 17, Pixel.SUAVE), medida(8));
+            fuentes = new LinearLayout(this);
+            l.addView(fuentes, medida(10));
+            fuenteD = Pixel.texto(this, "", 17, Pixel.SUAVE);
+            l.addView(fuenteD, medida(8));
+
+            radarB = Pixel.boton(this, "", false, v -> { Tiempo.ponUsarRadarReal(this, !Tiempo.usarRadarReal(this)); montaFuentes(); });
+            l.addView(radarB, medida(14));
+            radarD = Pixel.texto(this, Idioma.t("Mapa cartográfico pixel art (Esri) + radar Doppler (-2 h, RainViewer) con lluvia, nieve, hielo y mixto. Solo baja datos al mirar el radar; apágalo para usar el relieve offline.", "Pixel-art map (Esri) + Doppler radar (-2 h, RainViewer) for rain, snow, ice and mix. Only loads when viewing radar; turn off for offline relief map."), 16, Pixel.SUAVE);
+            l.addView(radarD, medida(6));
+
+            marB = Pixel.boton(this, "", false, v -> { Tiempo.ponUsarMar(this, !Tiempo.usarMar(this)); montaFuentes(); });
+            l.addView(marB, medida(12));
+            marD = Pixel.texto(this, Idioma.t("Open-Meteo Marine: altura de olas y temperatura del agua. Solo en sitios de costa (caché 3 h).", "Open-Meteo Marine: wave height and sea temperature. Only for coastal places (3 h cache)."), 16, Pixel.SUAVE);
+            l.addView(marD, medida(6));
+            montaFuentes();
         }
 
         l.addView(Pixel.texto(this, Idioma.t("Versiones nuevas", "New versions"), 24, Pixel.CLARO), medida(32));
@@ -173,6 +192,7 @@ public class Ajustes extends Activity {
         super.onResume();
         hilo.post(anima);
         if (unidades != null) montaUnidades();
+        if (fuentes != null) montaFuentes();
         Version.oyente = () -> runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) pintaVersion(""); });
         Tarea.programaVersion(this);
         pintaVersion("");
@@ -336,6 +356,26 @@ public class Ajustes extends Activity {
         boolean en24 = Tiempo.en24(this);
         opcion(reloj, "24 h", Idioma.t("Reloj de 24 horas", "24-hour clock"), en24, () -> ponHora(true));
         opcion(reloj, "12 h", Idioma.t("Reloj de 12 horas", "12-hour clock"), !en24, () -> ponHora(false));
+    }
+    private void montaFuentes() {
+        fuentes.removeAllViews();
+        int p = Tiempo.proveedor(this);
+        opcion(fuentes, "Open-Meteo", "Open-Meteo", p == Tiempo.PROV_OPEN_METEO, () -> cambiaProveedor(Tiempo.PROV_OPEN_METEO));
+        opcion(fuentes, "MET Norway", "MET Norway", p == Tiempo.PROV_MET_NO, () -> cambiaProveedor(Tiempo.PROV_MET_NO));
+        fuenteD.setText(p == Tiempo.PROV_MET_NO
+            ? Idioma.t("MET Norway (Yr.no): instituto noruego, muy preciso en Europa y ahorra datos con caché HTTP 304. No trae lluvia cada 15 min.", "MET Norway (Yr.no): very accurate in Europe and saves data via HTTP 304 cache. No 15-min rain.")
+            : Idioma.t("Open-Meteo (recomendada): completa y sin clave; incluye lluvia cada 15 min, modelos locales, UV y aire cacheado cada 2 h.", "Open-Meteo (recommended): complete and keyless; includes 15-min rain, local models, UV and 2 h cached air quality."));
+        boolean rr = Tiempo.usarRadarReal(this);
+        radarB.setText(rr ? Idioma.t("Mapa real + Radar (-2 h): sí", "Real map + Radar (-2 h): on") : Idioma.t("Mapa real + Radar (-2 h): no", "Real map + Radar (-2 h): off"));
+        boolean mar = Tiempo.usarMar(this);
+        marB.setText(mar ? Idioma.t("Datos del mar en costa: sí", "Coastal sea data: on") : Idioma.t("Datos del mar en costa: no", "Coastal sea data: off"));
+    }
+    private void cambiaProveedor(int prov) {
+        if (Tiempo.proveedor(this) == prov) return;
+        Tiempo.ponProveedor(this, prov);
+        montaFuentes();
+        aviso.setText(Idioma.t("Cambiado a ", "Switched to ") + (prov == Tiempo.PROV_MET_NO ? "MET Norway" : "Open-Meteo") + Idioma.t(". Bajando datos…", ". Downloading data…"));
+        refresca(0);
     }
     private void ponHora(boolean en24) {
         Tiempo.pon24(this, en24);

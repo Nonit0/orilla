@@ -59,6 +59,36 @@ public final class Dibujo {
     public static Cuadro pausa(int v) { return new Cuadro(7, 9).rect(0, 0, 2, 8, v).rect(5, 0, 2, 8, v); }
     public static Cuadro chincheta(int v) { return new Cuadro(7, 9).filas(0, 0, false, vv(v, ".11111.", "1111111", "11...11", "11...11", "1111111", ".11111.", "..111..", "...1...")); }
     public static Cuadro gota(int v) { return new Cuadro(5, 7).filas(0, 0, false, vv(v, "..1..", "..1..", ".111.", "11111", "11111", ".111.")); }
+    public static Cuadro chevron(int v, boolean abierto) {
+        return abierto
+            ? new Cuadro(7, 5).filas(0, 0, false, vv(v, "...1...", "..111..", ".11.11.", "11...11", "......."))
+            : new Cuadro(7, 5).filas(0, 0, false, vv(v, ".......", "11...11", ".11.11.", "..111..", "...1..."));
+    }
+    public static Cuadro ampliar(int v) {
+        return new Cuadro(9, 9).filas(0, 0, false, vv(v,
+            "111...111", "1.......1", "1.......1", ".........", ".........", ".........", "1.......1", "1.......1", "111...111"));
+    }
+    public static Cuadro refrescar(int v) {
+        return new Cuadro(9, 9).filas(0, 0, false, vv(v,
+            "..11111..", ".1.....1.", "1......11", "1........", "1........", "1.......1", ".1.....1.", "..11111..", "........."));
+    }
+    /** Mini flecha direccional (17×14, mismo tamaño que los iconos del tiempo) para el modo Viento de la tira 24 h. */
+    public static Cuadro flechaViento(float hacia) {
+        Cuadro c = new Cuadro(17, 14);
+        float cx = 8f, cy = 7f;
+        for (int i = 0; i < 36; i++) {
+            double z = i * Math.PI / 18;
+            c.pon((int) Math.round(cx + Math.cos(z) * 6), (int) Math.round(cy + Math.sin(z) * 6), 3);
+        }
+        double z = Math.toRadians(hacia);
+        float dx = (float) Math.sin(z), dy = -(float) Math.cos(z);
+        for (int y = 0; y < 14; y++) for (int x = 0; x < 17; x++) {
+            float a = (x - cx) * dx + (y - cy) * dy, b = Math.abs((x - cx) * dy - (y - cy) * dx);
+            if (a >= 0.5f && a <= 4.8f && b <= (5.0f - a) * .65f) c.pon(x, y, Escena.ROJO);
+            else if (a >= -4.2f && a < 0.5f && b <= 0.85f) c.pon(x, y, 5);
+        }
+        return c;
+    }
     private static String[] vv(int v, String... f) {
         for (int i = 0; i < f.length; i++) f[i] = f[i].replace('1', (char) ('0' + v));
         return f;
@@ -160,18 +190,21 @@ public final class Dibujo {
 
     // ---------- medidores, 26 de alto ----------
     static final int MW = 46, MH = 26;
-    /** Escalera de n peldaños con los primeros «lleno» encendidos. */
+    /** Escalera de n peldaños con los primeros «lleno» encendidos (colores semánticos verde->rojo). */
     public static Cuadro escalera(int n, int lleno) {
         Cuadro c = new Cuadro(MW, MH);
         int an = (MW + 1) / n;
         for (int i = 0; i < n; i++) {
             int al = 5 + i * 18 / Math.max(1, n - 1);
-            c.rect(i * an, MH - 1 - al, an - 1, al, i < lleno ? nivel(i / (float) Math.max(1, n - 1)) : 2);
+            int tono = i < lleno ? nivel(i / (float) Math.max(1, n - 1)) : 2;
+            c.rect(i * an, MH - 1 - al, an - 1, al, tono);
+            // Si el valor es 0 (p. ej. UV 0 bajo), marca una base verde sutil en el primer peldaño
+            if (lleno <= 0 && i == 0) c.rect(0, MH - 3, an - 1, 2, Escena.HOJA);
         }
         return c;
     }
     /** De verde a rojo según lo alto que esté el peldaño. */
-    private static int nivel(float f) { return f < .25f ? Escena.HOJA : f < .5f ? Escena.SOL : f < .75f ? Escena.GATO : Escena.ROJO; }
+    private static int nivel(float f) { return f < .30f ? Escena.HOJA : f < .55f ? Escena.SOL : f < .78f ? Escena.GATO : Escena.ROJO; }
     public static Cuadro tarro(float lleno, int n) {
         Cuadro c = new Cuadro(MW, MH);
         int x = 0, an = 24, sup = Math.round(MH - 3 - 17 * Math.max(0, Math.min(1, lleno)));
@@ -184,21 +217,28 @@ public final class Dibujo {
         c.rect(x + 3, 8, 1, 6, 5);
         return c;
     }
-    /** Rosa de los vientos; «hacia» es el rumbo al que sopla, en grados. */
+    /** Rosa de los vientos con marca «N» clara arriba; «hacia» es el rumbo al que sopla, en grados. */
     public static Cuadro brujula(float hacia) {
         Cuadro c = new Cuadro(MW, MH);
-        float cx = 12.5f, cy = 12.5f;
+        float cx = 13.5f, cy = 14.5f;
         for (int i = 0; i < 80; i++) {
             double z = i * Math.PI / 40;
-            c.pon((int) Math.round(cx + Math.cos(z) * 12), (int) Math.round(cy + Math.sin(z) * 12), 3);
+            int px = (int) Math.round(cx + Math.cos(z) * 10.5f);
+            int py = (int) Math.round(cy + Math.sin(z) * 10.5f);
+            if (py >= 5) c.pon(px, py, 3);
         }
-        for (int i = 0; i < 4; i++) c.pon(Math.round(cx + (i - 1) % 2 * 9.6f), Math.round(cy + (i - 2) % 2 * 9.6f), 4);
+        // Ticks en E, S y O
+        c.pon(Math.round(cx + 8.5f), Math.round(cy), 4);
+        c.pon(Math.round(cx - 8.5f), Math.round(cy), 4);
+        c.pon(Math.round(cx), Math.round(cy + 8.5f), 4);
+        // Letra "N" nítida de 4×5 arriba del aro
+        c.filas(12, 0, false, vv(Escena.ROJO, "1..1", "11.1", "1.11", "1..1"));
         double z = Math.toRadians(hacia);
         float dx = (float) Math.sin(z), dy = -(float) Math.cos(z);
-        for (int y = 0; y < 26; y++) for (int x = 0; x < 26; x++) {
+        for (int y = 4; y < 26; y++) for (int x = 2; x < 26; x++) {
             float a = (x - cx) * dx + (y - cy) * dy, b = Math.abs((x - cx) * dy - (y - cy) * dx);
-            if (a >= 1 && a <= 9 && b <= (9 - a) * .62f) c.pon(x, y, Escena.ROJO);
-            else if (a >= -8 && a < 1 && b <= 1.05f) c.pon(x, y, 4);
+            if (a >= 1 && a <= 8 && b <= (8.2f - a) * .62f) c.pon(x, y, Escena.ROJO);
+            else if (a >= -7 && a < 1 && b <= 1.0f) c.pon(x, y, 4);
         }
         return c;
     }
@@ -263,6 +303,49 @@ public final class Dibujo {
         }
         return c;
     }
+    /** Gráfica compacta de 8 bloques de 15 min de precipitación (próximas 2 h). */
+    public static Cuadro barraLluvia15(int w, float[] mm15) {
+        int cw = Math.max(32, w), ch = 22;
+        Cuadro c = new Cuadro(cw, ch);
+        c.rect(0, ch - 1, cw, 1, 2);
+        if (mm15 == null || mm15.length == 0) return c;
+        int n = mm15.length;
+        float mx = 2f;
+        for (float v : mm15) if (v > mx) mx = v;
+        int paso = cw / n;
+        int an = Math.max(2, paso - 3);
+        for (int i = 0; i < n; i++) {
+            int x = i * paso + 1;
+            float v = Math.max(0f, mm15[i]);
+            if (v < 0.08f) {
+                c.rect(x, ch - 3, an, 1, 2);
+            } else {
+                int al = Math.max(3, Math.min(ch - 3, Math.round(v / mx * (ch - 4)) + 2));
+                int col = v < 1.5f ? Escena.LLUEVE : v < 4f ? Escena.SOL : v < 8f ? Escena.GATO : Escena.ROJO;
+                c.rect(x, ch - 1 - al, an, al, col);
+                c.rect(x, ch - 1 - al, an, 1, 5);
+            }
+        }
+        return c;
+    }
+
+    /** Olas pixel art animadas para sitios de costa (amplitud según altura en metros). */
+    public static Cuadro oleaje(double metros, int paso) {
+        Cuadro c = new Cuadro(MW, MH);
+        float amp = (float) Math.max(1.2, Math.min(5.0, Double.isNaN(metros) ? 1.5 : metros * 1.8 + 0.8));
+        for (int fila = 0; fila < 3; fila++) {
+            int baseY = 9 + fila * 6;
+            int col = fila == 0 ? 3 : fila == 1 ? Escena.LLUEVE : 4;
+            for (int x = 0; x < MW; x++) {
+                int y = baseY + Math.round((float) Math.sin((x + paso * (2 + fila)) * 0.28 + fila * 1.7) * (amp * (0.65f + fila * 0.2f)));
+                c.pon(x, y, col);
+                if (fila == 1 && y > 0 && (x + paso) % 7 == 0) c.pon(x, y - 1, 5);
+                for (int fy = y + 1; fy < MH && fila == 2; fy++) c.pon(x, fy, 1);
+            }
+        }
+        return c;
+    }
+
     /** Tramo de temperaturas de un día dentro del rango de la semana. */
     public static Cuadro tramo(int w, float a, float b, float punto) {
         Cuadro c = new Cuadro(w, 4);
